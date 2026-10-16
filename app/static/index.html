@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>i-Dreams Driver Chatbot · POC</title>
+<style>
+:root{--bg:#f4f6fa;--card:#fff;--ink:#1c2433;--mut:#6b7587;--line:#e3e8f0;--pri:#2f5bea;--red:#e5484d;--amb:#f5a524;--grn:#2fb36d}
+*{box-sizing:border-box}
+body{margin:0;font-family:"Segoe UI","Noto Sans Thai",Tahoma,sans-serif;background:var(--bg);color:var(--ink);height:100vh;display:flex;flex-direction:column}
+header{background:#14213d;color:#fff;padding:10px 18px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+header h1{font-size:16px;margin:0;font-weight:600}
+.pill{font-size:11px;border-radius:99px;padding:3px 10px;background:#ffffff22}
+header .sp{flex:1}
+header select,header button{font:inherit;font-size:12px;border-radius:6px;border:0;padding:5px 10px}
+header button{background:#ffffff26;color:#fff;cursor:pointer}
+main{flex:1;display:grid;grid-template-columns:330px 1fr;min-height:0}
+aside{background:#fff;border-right:1px solid var(--line);overflow:auto;padding:12px}
+aside h3{font-size:12px;margin:14px 0 6px;color:var(--mut)}
+aside h3:first-child{margin-top:0}
+.sc{display:block;width:100%;text-align:left;background:#f8f9fc;border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-bottom:6px;cursor:pointer;font:inherit}
+.sc:hover{border-color:var(--pri);background:#eef2ff}
+.sc b{font-size:11px;color:var(--pri);margin-right:6px}
+.sc span{font-size:13px}
+.sc small{display:block;color:var(--mut);font-size:11px;margin-top:2px}
+#chat{display:flex;flex-direction:column;min-height:0}
+#log{flex:1;overflow:auto;padding:18px 22px}
+.empty{color:var(--mut);text-align:center;margin-top:60px;font-size:14px}
+.msg{max-width:760px;margin-bottom:16px}
+.msg.user{margin-left:auto}
+.bub{padding:10px 14px;border-radius:14px;line-height:1.5;font-size:14px;white-space:pre-wrap}
+.user .bub{background:var(--pri);color:#fff;border-bottom-right-radius:4px}
+.bot .bub{background:var(--card);border:1px solid var(--line);border-bottom-left-radius:4px}
+.tags{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:5px}
+.tag{font-size:11px;border-radius:6px;padding:2px 8px;background:#e8edff;color:var(--pri)}
+.tag.fb{background:#fff1e0;color:#b25e00}.tag.gr{background:#fde8e8;color:#b42318}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.chip{font:inherit;font-size:12px;border:1px solid var(--pri);color:var(--pri);background:#fff;border-radius:99px;padding:5px 12px;cursor:pointer}
+.chip:hover{background:var(--pri);color:#fff}
+.comp{margin-top:8px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;box-shadow:0 1px 3px rgba(0,0,0,0.04)}
+.hd{font-size:12px;font-weight:600;color:var(--mut);margin-bottom:8px;text-transform:uppercase;letter-spacing:0.5px}
+.big{font-size:36px;font-weight:700;line-height:1;color:var(--ink)}
+.badge{display:inline-flex;align-items:center;font-size:11px;font-weight:600;border-radius:6px;padding:2px 8px;border:1px solid transparent}
+.badge.HIGH{background:#fee2e2;color:#b91c1c;border-color:#fca5a5}
+.badge.MEDIUM{background:#fef3c7;color:#b45309;border-color:#fcd34d}
+.badge.LOW{background:#dcfce7;color:#15803d;border-color:#86efac}
+.row{display:flex;gap:18px;flex-wrap:wrap;align-items:flex-end}
+.kv{font-size:12px;color:var(--mut)}.kv b{display:block;font-size:16px;color:var(--ink);margin-top:2px}
+.bars{display:flex;align-items:flex-end;gap:2px;height:54px;margin-top:10px}
+.bars i{flex:1;min-width:3px;border-radius:2px 2px 0 0;opacity:.85}
+.alert{border-left:4px solid;border-radius:8px;padding:8px 12px;margin-top:6px;background:#f8fafc;font-size:13px;display:flex;justify-content:space-between;gap:10px;border:1px solid var(--line);border-left-width:4px}
+.alert.HIGH{border-left-color:var(--red);background:#fffbfb}
+.alert.MEDIUM{border-left-color:var(--amb);background:#fffdfa}
+.alert.LOW{border-left-color:var(--grn);background:#fafdfb}
+.alert small{color:var(--mut)}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left}
+th{font-size:11px;font-weight:600;color:var(--mut);background:#f8fafc}
+.hb{height:8px;border-radius:4px;background:#e2e8f0;min-width:110px;position:relative;overflow:hidden}
+.hb i{position:absolute;left:0;top:0;bottom:0;border-radius:4px}
+
+/* Trip overview grid */
+.trip-grid{display:grid;grid-template-columns:repeat(auto-fill, minmax(220px, 1fr));gap:8px;margin-top:8px;margin-bottom:14px}
+.trip-card{background:#f8fafc;border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:12px}
+.trip-card-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:4px}
+.trip-card-head b{color:var(--ink);font-size:13px}
+.trip-card-meta{color:var(--mut);display:flex;gap:8px}
+
+/* Beautiful Timeline */
+.tl{position:relative;margin:12px 0 0 10px;padding-left:22px;border-left:2px solid #cbd5e1}
+.tl .ev{position:relative;margin-bottom:10px;padding:8px 12px;border-radius:8px;background:#ffffff;border:1px solid #e2e8f0;box-shadow:0 1px 2px rgba(0,0,0,0.03);display:flex;justify-content:space-between;align-items:center;gap:12px}
+.tl .ev:before{content:"";position:absolute;left:-28px;top:50%;transform:translateY(-50%);width:10px;height:10px;border-radius:50%;background:var(--c,#94a3b8);border:2px solid #ffffff;box-shadow:0 0 0 2px var(--c,#94a3b8)}
+.ev.HIGH{--c:var(--red);border-left:4px solid var(--red);background:#fffbfb}
+.ev.MEDIUM{--c:var(--amb);border-left:4px solid var(--amb);background:#fffdfa}
+.ev.LOW{--c:var(--grn);border-left:4px solid var(--grn);background:#fafdfb}
+.ev-content{display:flex;flex-direction:column;gap:2px}
+.ev-title{font-size:13px;font-weight:600;color:var(--ink)}
+.ev-desc{font-size:11px;color:var(--mut)}
+.ev-time{font-size:12px;font-weight:600;color:var(--ink);white-space:nowrap;padding:2px 8px;background:#f1f5f9;border-radius:4px}
+.es{text-align:center;color:var(--mut);padding:14px;background:#f8fafc;border-radius:8px}.es b{display:block;color:var(--ink);margin-bottom:4px}
+details{margin-top:6px;font-size:11px;color:var(--mut)}
+details pre{background:#0f172a;color:#cbd5e1;padding:8px;border-radius:8px;overflow:auto;max-height:260px;font-size:11px}
+a.btn{display:inline-block;margin-top:8px;background:var(--pri);color:#fff;text-decoration:none;font-size:12px;padding:6px 12px;border-radius:8px}
+@media(max-width:800px){main{grid-template-columns:1fr}aside{max-height:35vh;border-right:0;border-bottom:1px solid var(--line)}}
+</style>
+</head>
+<body>
+<header>
+  <h1>🚛 SCGJWD Assistant · i-Dreams POC</h1>
+  <span class="pill" id="llm">LLM: …</span><span class="pill" id="now">now: …</span>
+  <span class="sp"></span>
+  <label style="font-size:12px">role <select id="role"><option>manager</option><option>viewer</option></select></label>
+  <button id="reset">↺ เริ่มบทสนทนาใหม่</button>
+</header>
+<main>
+  <aside id="side"></aside>
+  <section id="chat"><div id="log"><div class="empty">👈 เลือกคำถามจากแถบซ้ายเพื่อคุยกับบอท<br><small>(POC นี้ไม่มีช่องพิมพ์ — ทุกคำถามผ่าน LangGraph → Governed API → Postgres จริง)</small></div></div></section>
+</main>
+<script>
+let tid = crypto.randomUUID(), META = {};
+const $ = s => document.querySelector(s), log = $('#log');
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const SEVCOL = {HIGH:'var(--red)',MEDIUM:'var(--amb)',LOW:'var(--grn)'};
+const SEVTH = {HIGH:'วิกฤต',MEDIUM:'อันตราย',LOW:'เตือน'};
+
+async function api(path, body){ const r = await fetch(path, body ? {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)} : {}); return r.json(); }
+
+async function init(){
+  META = await api('/api/meta');
+  $('#llm').textContent = 'LLM: ' + META.llm; $('#now').textContent = 'now: ' + META.now.replace('T',' ').slice(0,16);
+  const groups = await api('/api/scenarios');
+  $('#side').innerHTML = groups.map(g => `<h3>${esc(g.group)}</h3>` + g.items.map(i =>
+     `<button class="sc" data-t="${esc(i.text)}" data-r="${esc(i.role||'')}"><b>${esc(i.id)}</b><span>${esc(i.label)}</span><small>${esc(i.hint||'')}</small></button>`).join('')).join('');
+  document.querySelectorAll('.sc').forEach(b => b.onclick = () => ask(b.dataset.t, b.dataset.r));
+}
+$('#reset').onclick = async () => { await api('/api/reset',{thread_id:tid}); tid = crypto.randomUUID(); $('#role').value='manager'; log.innerHTML='<div class="empty">เริ่มบทสนทนาใหม่แล้ว</div>'; };
+
+function add(cls, html){ if(log.querySelector('.empty')) log.innerHTML=''; const d=document.createElement('div'); d.className='msg '+cls; d.innerHTML=html; log.appendChild(d); log.scrollTop=log.scrollHeight; return d; }
+
+async function ask(text, roleOverride){
+  if(roleOverride) $('#role').value = roleOverride; else if($('#role').value==='viewer' && !roleOverride) {/* keep user's choice */}
+  add('user', `<div class="bub">${esc(text)}</div>`);
+  const wait = add('bot','<div class="bub">…</div>');
+  let r; try { r = await api('/api/chat',{thread_id:tid,text,role:$('#role').value}); } catch(e){ wait.innerHTML='<div class="bub">เชื่อมต่อเซิร์ฟเวอร์ไม่ได้</div>'; return; }
+  wait.innerHTML = renderBot(r);
+  wait.querySelectorAll('.chip').forEach(b => b.onclick = () => ask(b.dataset.t));
+  log.scrollTop = log.scrollHeight;
+}
+
+function renderBot(r){
+  let tags='';
+  if(r.use_case) tags += `<span class="tag">${esc(r.use_case.id)} · ${esc(r.use_case.name)} · เดิม ${esc(r.use_case.old)}</span>`;
+  if(r.fallback){ const f=r.fallback, g=f.id.startsWith('GR'); tags += `<span class="tag ${g?'gr':'fb'}">${esc(f.id)} · ${esc(f.name)} · ${esc(f.old)}${f.strategy?' · '+esc(f.strategy):''}</span>`; }
+  const chips = (r.chips||[]).length ? `<div class="chips">${r.chips.map(c=>`<button class="chip" data-t="${esc(c.text)}">${esc(c.label)}</button>`).join('')}</div>` : '';
+  const trace = `<details><summary>🔎 trace (LangGraph / Governed API) · fallback streak ${r.fail_count}</summary><pre>${esc(JSON.stringify(r.trace,null,2))}</pre></details>`;
+  return `<div class="tags">${tags}</div><div class="bub">${esc(r.text)}</div>${comp(r.component)}${chips}${trace}`;
+}
+
+function who(c){ const p=c.params||{}; return esc(p.license_plate||p.driver_name||''); }
+function comp(c){
+  if(!c) return '';
+  const f = {stat_tile,alert_list,event_log,ranking,timeline,empty_state,defer_card}[c.type]; return f ? `<div class="comp">${f(c)}</div>` : '';
+}
+function stat_tile(c){
+  const mx = Math.max(100, ...c.series.map(s=>s.score||0));
+  const bars = c.series.map(s=>`<i title="${s.date}: ${s.score}" style="height:${Math.max(4,(s.score||0)/mx*100)}%;background:${SEVCOL[levelOf(s.score)]}"></i>`).join('');
+  const tr = {worse:'▲ แย่ลง',better:'▼ ดีขึ้น',flat:'● ทรงตัว'}[c.trend] || '';
+  return `<div class="hd">Risk score · ${who(c)} · ${esc(c.period.label)} · ${esc((c.drivers||[]).join(', '))}</div>
+   <div class="row"><div><span class="big">${c.score}</span> <span class="badge ${c.level}">${c.level}</span></div>
+   <div class="kv">ช่วงก่อนหน้า<b>${c.prev_score ?? '-'} ${tr}</b></div><div class="kv">ทริป<b>${c.trips}</b></div>
+   <div class="kv">ชั่วโมงขับ<b>${c.hours}</b></div><div class="kv">ระยะทาง (km)<b>${c.distance_km}</b></div></div>
+   <div class="hd" style="margin-top:10px">คะแนนรายวัน (0–100)</div><div class="bars">${bars}</div>`;
+}
+function levelOf(s){ return s>=65?'HIGH':s>=40?'MEDIUM':'LOW'; }
+function evRow(e, cls){ return `<div class="${cls} ${e.severity}"><div><b>${esc(e.name_th)}</b> <small>${esc(e.alert_code)}</small>${e.speed_kmh?`<br><small>ความเร็วสูงสุด ${e.speed_kmh} km/h · ${e.duration_s? e.duration_s+' วินาที':e.occurrences+' ครั้ง'}</small>`:''}</div><small>${esc(e.date)} ${esc(e.time)}</small></div>`; }
+function alert_list(c){
+  return `<div class="hd">ประวัติการเตือน · ${who(c)} · ${esc(c.period.label)} · ทั้งหมด ${c.total} (แสดง ${c.shown}/${c.limit} ล่าสุด)</div>` + c.events.map(e=>evRow(e,'alert')).join('');
+}
+function event_log(c){
+  const mx = Math.max(1,...c.breakdown.map(b=>b.episodes));
+  const rows = c.breakdown.map(b=>`<tr><td>${esc(b.name_th)}</td><td>${b.episodes}</td><td><div class="hb"><i style="width:${b.episodes/mx*100}%;background:${SEVCOL[{3:'HIGH',2:'MEDIUM',1:'LOW'}[b.level]]}"></i></div></td></tr>`).join('');
+  const tl = `<div class="tl">${c.events.map(e=>`<div class="ev ${e.severity}"><b>${esc(e.date)} ${esc(e.time)}</b> ${esc(e.name_th)} <small>${esc(e.alert_code)}</small></div>`).join('')}</div>`;
+  return `<div class="hd">Event log · ${who(c)} · ${esc(c.period.label)}</div><div class="row"><div><span class="big">${c.total}</span> <small>เหตุการณ์</small></div>
+   <div class="kv">วิกฤต<b>${c.by_severity.HIGH}</b></div><div class="kv">อันตราย<b>${c.by_severity.MEDIUM}</b></div><div class="kv">เตือน<b>${c.by_severity.LOW}</b></div></div>
+   <table style="margin-top:8px"><tr><th>ประเภท</th><th>ครั้ง</th><th></th></tr>${rows}</table>
+   <div class="hd" style="margin-top:10px">ล่าสุด ${c.shown} รายการ</div>${tl}`;
+}
+function ranking(c){
+  const rows = c.ranking.map(r=>`<tr><td><b>${r.rank}</b></td><td>${esc(r.driver_name)}<br><small style="color:var(--mut)">${esc(r.license_plate)}</small></td>
+   <td>${r.trips}</td><td><div class="hb"><i style="width:${r.score}%;background:${SEVCOL[r.level]}"></i></div></td><td><b>${r.score}</b> <span class="badge ${r.level}">${r.level}</span></td></tr>`).join('');
+  return `<div class="hd">Leaderboard · ${esc(c.period.label)} · จาก ${c.total_drivers} คนขับ</div><table><tr><th>#</th><th>คนขับ</th><th>ทริป</th><th>risk</th><th>score</th></tr>${rows}</table>`;
+}
+function timeline(c){
+  const tripsHtml = c.trips.map((t, idx)=>`
+    <div class="trip-card">
+      <div class="trip-card-head">
+        <b>ทริปที่ ${idx+1}: ${esc(t.start)} – ${esc(t.end)}</b>
+        <span class="badge ${t.risk_level}">${t.risk_level} (${t.risk_score})</span>
+      </div>
+      <div class="trip-card-meta">
+        <span>⏱️ ${t.duration_min} นาที</span>
+        <span>📏 ${t.distance_km != null ? t.distance_km + ' km' : '-'}</span>
+        <span>🚗 เฉลี่ย ${t.avg_speed_kmh} km/h</span>
+      </div>
+    </div>
+  `).join('');
+
+  const evHtml = c.events.map(e=>`
+    <div class="ev ${e.severity}">
+      <div class="ev-content">
+        <div class="ev-title">
+          ${esc(e.name_th)}
+          <span class="badge ${e.severity}" style="margin-left:6px">${esc(SEVTH[e.severity])}</span>
+        </div>
+        <div class="ev-desc">
+          <span>รหัส: ${esc(e.alert_code)}</span> · 
+          <span>${e.duration_s ? e.duration_s + ' วินาที' : e.occurrences + ' ครั้ง'}</span>
+          ${e.speed_kmh ? ` · <span>ความเร็วสูงสุด ${e.speed_kmh} km/h</span>` : ''}
+        </div>
+      </div>
+      <div class="ev-time">⏰ ${esc(e.time)}</div>
+    </div>
+  `).join('');
+
+  return `
+    <div class="hd">ไทม์ไลน์ทริปและเหตุการณ์ · ${who(c)} · ${esc(c.period.label)}</div>
+    <div style="font-size:13px;color:var(--mut);margin-bottom:8px">
+      รวม <b>${c.trips.length}</b> ทริป · เหตุการณ์เสี่ยงทั้งหมด <b>${c.total_events}</b> ครั้ง (วิกฤต ${c.by_severity.HIGH}, อันตราย ${c.by_severity.MEDIUM}, เตือน ${c.by_severity.LOW})
+    </div>
+    <div class="hd" style="margin-top:12px">สรุปแต่ละทริปในวัน</div>
+    <div class="trip-grid">${tripsHtml}</div>
+    <div class="hd" style="margin-top:14px">ลำดับเวลาเหตุการณ์เสี่ยง (Timeline)</div>
+    ${c.truncated ? `<div class="hd" style="margin-top:4px;color:var(--amb);text-transform:none">⚠️ แสดง ${c.shown} เหตุการณ์ที่รุนแรงที่สุดตามลำดับเวลา (Safety Limit: ${c.limit})</div>` : ''}
+    <div class="tl">${evHtml}</div>
+  `;
+}
+function empty_state(c){ return `<div class="es"><b>🗂️ ${esc(c.title)}</b>${esc(c.body)}</div>`; }
+function defer_card(c){ return `<div class="es"><b>↪️ ${esc(c.title)}</b>${(c.links||[]).map(l=>`<a class="btn" href="${esc(l.url)}">${esc(l.label)}</a>`).join('')}<div style="margin-top:8px">${esc(c.contact)}</div></div>`; }
+init();
+</script>
+</body>
+</html>

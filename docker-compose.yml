@@ -1,0 +1,28 @@
+services:
+  postgres:
+    image: postgres:16
+    container_name: idream-postgres
+    environment:
+      POSTGRES_USER: idream
+      POSTGRES_PASSWORD: idream
+      POSTGRES_DB: idream_chat
+    ports:
+      - "5433:5432"   # host 5433 -> container 5432
+    volumes:
+      - idream_pgdata:/var/lib/postgresql/data
+
+  mongodb:
+    image: mongo:7.0
+    container_name: idream-mongodb
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: idream
+      MONGO_INITDB_ROOT_PASSWORD: idreampassword
+      MONGO_INITDB_DATABASE: idream_fleet
+    ports:
+      - "27018:27017" # host 27018 -> container 27017 (avoids conflict with local 27017)
+    volumes:
+      - idream_mongodata:/data/db
+
+volumes:
+  idream_pgdata:
+  idream_mongodata:

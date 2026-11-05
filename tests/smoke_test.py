@@ -11,6 +11,14 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.stdout.reconfigure(encoding="utf-8")
 
+# The generated data ends at the anchor date in risk_config.json. "ล่าสุด / 3 วันที่ผ่านมา" is relative to now(), so pin
+# "now" to the data's anchor (unless POC_NOW is already set) -- otherwise the test fails a few days after data generation.
+import json  # noqa: E402
+import os  # noqa: E402
+_cfg = Path(__file__).resolve().parents[1] / "data" / "generated" / "risk_config.json"
+if "POC_NOW" not in os.environ and _cfg.exists():
+    os.environ["POC_NOW"] = json.loads(_cfg.read_text(encoding="utf-8"))["anchor_date"] + "T21:00:00+07:00"
+
 from app import graph  # noqa: E402
 from app.scenarios import scenarios  # noqa: E402
 

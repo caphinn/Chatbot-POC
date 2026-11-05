@@ -1,6 +1,8 @@
-"""Create the schema in Postgres and bulk-load the generated CSVs.
+"""LEGACY (not used by the app): create the fleet schema in Postgres and bulk-load the generated CSVs.
 
-  python scripts/load_db.py                # uses DATABASE_URL or the docker-compose default
+The app now reads fleet data from MongoDB (scripts/seed_mongo.py). Kept for reference only.
+
+  python legacy/scripts/load_db.py                # uses DATABASE_URL or the docker-compose default
 """
 from __future__ import annotations
 
@@ -11,7 +13,7 @@ from pathlib import Path
 
 import psycopg2
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 GEN = ROOT / "data" / "generated"
 DSN = os.getenv("DATABASE_URL", "postgresql://idream:idream@localhost:5433/idream")
 
@@ -39,7 +41,7 @@ def main() -> None:
             sys.exit(f"{GEN / f} missing - run scripts/generate_data.py first")
     conn = connect()
     with conn, conn.cursor() as cur:
-        cur.execute((ROOT / "db" / "schema.sql").read_text(encoding="utf-8"))
+        cur.execute((ROOT / "legacy" / "db" / "schema.sql").read_text(encoding="utf-8"))
         for table, f in LOADS:
             with open(GEN / f, encoding="utf-8") as fh:
                 cur.copy_expert(f"COPY {table} FROM STDIN WITH (FORMAT csv, HEADER true)", fh)

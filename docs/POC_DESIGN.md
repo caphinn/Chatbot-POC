@@ -142,7 +142,7 @@ i-DREAMS เป็น **mock data เพื่อแสดงระบบ** (ย
 | Headway มี `level_-1` เพิ่ม (ไม่มีรถคันหน้า)                                                                          | ไม่นับเป็นความเสี่ยง                                  |
 | มีคอลัมน์คั่น `check`/`Check` 2 คอลัมน์                                                                               | ตัดทิ้ง                                               |
 | ข้อมูลหนาแน่นมาก (ราว 35% ของวินาทีอยู่ใน speeding level ≥ 1)                                                         | ปรับ scale ของ risk score ให้เข้ากับข้อมูล (หัวข้อ 8) |
-| Overtaking ใน sample มีแต่ level 1 ซึ่งไม่นับเป็น event (D-22/D-23) | ผล: ไม่มี overtaking event เลย ถามเรื่อง "แซง" จะได้ FB-04 (ยังต้องตัดสินว่าจะซ่อนหมวดนี้จากบอทไหม) |
+| Overtaking ใน sample มีแต่ level 1 ซึ่งไม่นับเป็น event (D-22/D-23) | ผล: ไม่มี overtaking event เลย บอทจึงตอบคำถามเรื่อง "แซง" ด้วย FB-06 พร้อมอธิบายว่า sample ไม่มีเหตุการณ์ระดับอันตราย (`app/knowledge.py`) ไม่ได้ส่งไป query จนได้ผลว่าง |
 
 ### 4.3 ไฟล์ที่สร้าง (`data/generated/` โดย `scripts/generate_data.py`)
 
@@ -161,7 +161,7 @@ i-DREAMS เป็น **mock data เพื่อแสดงระบบ** (ย
 * **`driver_trip_histories`** — `trip_id` (unique), `driver_id`, `driver_name`, `vehicle_no`, `license_plate`, `vehicle_class`, `trip_start/end` (UTC), `source_trip_start` (เวลาเดิมใน sample), `duration_s`, `windows`, `distance_km`, `avg_speed_kmh`, วินาทีที่อยู่ในแต่ละ level ของ iDreams map (`speeding_l1_s` …), จำนวนวินาทีของ harsh ต่อประเภท/level (`harsh_brake_l2` …), `penalty_points`, `risk_score`, `risk_level` · index: `trip_id`, (`license_plate`,`trip_start`), (`driver_name`,`trip_start`), `trip_start`
 * **`driver_events`** — `event_id`, `trip_id`, `driver_*`, `license_plate`, `occurred_at`, `alert_code`, `event_type`, `level`, `severity`, `occurrences`, `duration_s`, `speed_kmh` · index: `trip_id`, (`license_plate`,`occurred_at`), (`driver_name`,`occurred_at`), (`trip_id`,`event_type`,`occurred_at`)
 * **`alert_codes`** — พจนานุกรม (ชื่อไทย/อังกฤษ, severity, `alert_no`) · unique index `alert_code`
-* Postgres (`idream_chat`) เก็บเฉพาะ checkpoint ของ LangGraph (หัวข้อ 3) ส่วน `db/schema.sql` และ `scripts/load_db.py` เป็นของเดิมจากตอนที่ fleet data อยู่ใน Postgres ตอนนี้ **แอปไม่ได้ใช้** (เก็บไว้อ้างอิง)
+* Postgres (`idream_chat`) เก็บเฉพาะ checkpoint ของ LangGraph (หัวข้อ 3) ส่วน `legacy/db/schema.sql` และ `legacy/scripts/load_db.py` เป็นของเดิมจากตอนที่ fleet data อยู่ใน Postgres ตอนนี้ **แอปไม่ได้ใช้** (ย้ายมาเก็บไว้อ้างอิง)
 * เก็บเวลาเป็น UTC ทั้งหมด บอทแปลงเป็น **Asia/Bangkok (+07:00)** ตอนแสดงผลและตอนตีความ "เมื่อวาน" ฯลฯ
 
 **"event" ในมุมผู้ใช้คืออะไร?** ตารางเก็บ 1 แถวต่อ 1 นาที ถ้านับตรง ๆ การขับเร็วต่อเนื่อง 10 นาทีจะกลายเป็น 10 "ครั้ง" Governed API จึงรวมหน้าต่างที่ติดกัน (ห่างกัน ≤ 90 วินาที) ของทริปเดียวกันและประเภทเดียวกันเป็น 1 **episode** (`build_episodes_from_events()` ใน `app/governed_api.py`, ค่า `EPISODE_GAP_SECONDS`) และใช้ **level สูงสุด** ของ episode ตัวเลขใน UC-02/03/05 จึงเป็นจำนวน episode ส่วน harsh นับ **วินาที** ใน penalty (D-14) แต่ "กี่ครั้ง" ที่ตอบผู้ใช้คือจำนวน episode
@@ -214,7 +214,7 @@ python scripts/generate_data.py                                   # 52 วัน
 python scripts/generate_data.py --anchor-date 2026-10-12
 python scripts/generate_data.py --window-days 30                  # บีบเหลือ 30 วัน
 python scripts/generate_data.py --mode shift
-python scripts/load_db.py                                         # โหลดเข้า Postgres ใหม่
+python scripts/seed_mongo.py                                      # โหลดเข้า MongoDB ใหม่
 ```
 
 ผลการรันล่าสุด (`risk_config.json`): anchor **2026-11-01** → ข้อมูลอยู่ระหว่าง **2026-09-11 … 2026-11-01 (UTC)** ซึ่งมีข้อมูลของ anchor ด้วย (ถ้าจะ demo ในวันอื่น ให้รันใหม่หรือตรึง `POC_NOW`)
@@ -334,7 +334,7 @@ chatbot-with-idream/
 ├─ docs/POC_DESIGN.md                  ← เอกสารนี้
 ├─ scripts/generate_data.py            ← sample CSV → CSV ที่ shift เวลา + mapping + trips/events + alert codes + risk_config.json
 ├─ scripts/seed_mongo.py               ← สร้าง collection + index + bulk load เข้า MongoDB
-├─ scripts/load_db.py · db/schema.sql  ← ของเดิม (fleet data ใน Postgres) ไม่ได้ใช้แล้ว
+├─ legacy/  db/schema.sql · scripts/load_db.py  ← ของเดิม (fleet data ใน Postgres) ไม่ได้ใช้แล้ว
 ├─ data/generated/*.csv|json
 ├─ app/  config · timeparse · governed_api · llm (mock) · knowledge (glossary) · graph (LangGraph) · chat_db · scenarios · main · static/index.html
 ├─ tests/  smoke_test.py · offline_test.py
@@ -352,6 +352,6 @@ chatbot-with-idream/
 5. ไม่มี auth จริง `role` เป็น dropdown และ password ของ Postgres เป็นค่า default ของ docker
 6. **น้ำหนักของ Fatigue** ในคะแนน (ตอนนี้ ~23% ของ penalty) และ trip ยาวถูกลงโทษจากเวลา ไม่ใช่พฤติกรรม ยังต้องตัดสินว่าจะคงที่ ลดลง หรือแยกรายงานเป็นอีกคอลัมน์
 7. **น้ำหนัก harsh** ยังคงเดิมหลังแก้เป็นวินาที (harsh cornering ยัง 33% ของ penalty — R-10 ยังเปิด)
-8. **Overtaking ไม่มี event เลย** ใน sample (มีแต่ level 1) ต้องตัดสินว่าจะซ่อนหมวดนี้จากบอทหรือยอมให้ตอบ FB-04
-9. `db/schema.sql` / `scripts/load_db.py` เป็นของเดิมที่ไม่ได้ใช้ ควรลบหรือย้ายไป `legacy/` เมื่อยืนยันแล้ว
+8. **Overtaking** ใน sample ไม่มี event เลย บอทตอบด้วย FB-06 อยู่แล้ว ยังเหลือแค่ตัดสินว่าจะเอาปุ่ม/ตัวอย่างหมวดนี้ออกจากรายการที่บอทแนะนำหรือไม่
+9. `legacy/` (schema.sql, load_db.py) ย้ายออกจากส่วนที่ใช้งานแล้ว ถ้ายืนยันว่าไม่ต้องอ้างอิงแล้วลบทิ้งได้
 10. Dashboard Guide (REQ-01), tool คำนวณ/กราฟ (REQ-05/06) และรายงานระดับกองรถ (REQ-08) เลื่อนไปรอบถัดไป

@@ -9,7 +9,7 @@
 ### 1.1 การจัดโครงสร้างโปรเจกต์ใหม่ (`work-space/chatbot-with-idream`)
 สร้างโปรเจกต์แยกเป็นอิสระ มีองค์ประกอบตาม Architecture Diagram:
 - **`scripts/generate_data.py`**: สคริปต์ทำ Data Cleansing, Time Re-basing, Identity Mapping, Event Extraction, คำนวณ Risk Score และบันทึกเป็น CSV พร้อมใช้งาน
-- **`scripts/load_db.py` & `db/schema.sql`**: สคริปต์ DDL และ Bulk Data Loader นำข้อมูลเข้าสู่ PostgreSQL
+- **`scripts/seed_mongo.py`**: สร้าง collection + index และ bulk load ข้อมูลเข้า MongoDB (`legacy/scripts/load_db.py` + `legacy/db/schema.sql` เป็นตัวโหลดเข้า Postgres แบบเดิม ไม่ได้ใช้แล้ว)
 - **`docker-compose.yml`**: เซอร์วิส PostgreSQL 16 (Port `5433` เลี่ยงการชนกับ 5432 บนเครื่อง)
 - **`app/governed_api.py`**: Layer **Governed API Tool Service** ที่ครอบคลุม:
   1. *Authentication & RBAC*: ตรวจสอบ Role (`manager`, `viewer`)

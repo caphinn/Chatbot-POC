@@ -1,4 +1,4 @@
-"""Smoke test: run every demo scenario through the LangGraph flow (needs Postgres loaded).
+"""Smoke test: run every demo scenario through the LangGraph flow (needs Postgres + MongoDB running and seeded: docker compose up -d; python scripts/seed_mongo.py).
 
   python tests/smoke_test.py
 """

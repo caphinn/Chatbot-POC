@@ -92,6 +92,7 @@ a.btn{display:inline-block;margin-top:8px;background:var(--pri);color:#fff;text-
   <label style="font-size:12px">role <select id="role"><option>manager</option><option>viewer</option></select></label>
   <button id="reset">↺ เริ่มบทสนทนาใหม่</button>
 </header>
+<div style="background:#fff7e6;border-bottom:1px solid #f1d9a8;color:#7a5200;font-size:12px;padding:6px 14px">ℹ️ ข้อมูลทดสอบจาก i-DREAMS (รถบรรทุก) · ทะเบียน ชื่อคนขับ และวันที่เป็นข้อมูลสังเคราะห์ · risk score คำนวณโดยทีมเรา (ชั่วคราว) · "ความเหนื่อยล้า" ประเมินจากเวลาขับ ไม่ได้ตรวจจากอาการ</div>
 <main>
   <aside id="side"></aside>
   <section id="chat"><div id="log"><div class="empty">👈 เลือกคำถามจากแถบซ้ายเพื่อคุยกับบอท<br><small>(POC นี้ไม่มีช่องพิมพ์ — ทุกคำถามผ่าน LangGraph → Governed API → Postgres จริง)</small></div></div></section>
@@ -139,7 +140,7 @@ function renderBot(r){
 function who(c){ const p=c.params||{}; return esc(p.license_plate||p.driver_name||''); }
 function comp(c){
   if(!c) return '';
-  const f = {stat_tile,alert_list,event_log,ranking,timeline,empty_state,defer_card}[c.type]; return f ? `<div class="comp">${f(c)}</div>` : '';
+  const f = {stat_tile,alert_list,event_log,ranking,timeline,empty_state,defer_card,info_card}[c.type]; return f ? `<div class="comp">${f(c)}</div>` : '';
 }
 function stat_tile(c){
   const mx = Math.max(100, ...c.series.map(s=>s.score||0));
@@ -214,6 +215,7 @@ function timeline(c){
     <div class="tl">${evHtml}</div>
   `;
 }
+function info_card(c){ return `<div class="es" style="text-align:left"><b>ℹ️ ${esc(c.title)}</b><div style="white-space:pre-line">${esc(c.body)}</div></div>`; }
 function empty_state(c){ return `<div class="es"><b>🗂️ ${esc(c.title)}</b>${esc(c.body)}</div>`; }
 function defer_card(c){ return `<div class="es"><b>↪️ ${esc(c.title)}</b>${(c.links||[]).map(l=>`<a class="btn" href="${esc(l.url)}">${esc(l.label)}</a>`).join('')}<div style="margin-top:8px">${esc(c.contact)}</div></div>`; }
 init();

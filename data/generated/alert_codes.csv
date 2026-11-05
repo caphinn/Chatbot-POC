@@ -8,9 +8,9 @@ OVERTAKING_L3,A0203,OVERTAKING,3,HIGH,แซงผิดกฎ (วิกฤต)
 SPEEDING_L1,A0301,SPEEDING,1,LOW,ขับเร็วเกินกำหนด (เตือน),Speeding - level 1,iDreams map
 SPEEDING_L2,A0302,SPEEDING,2,MEDIUM,ขับเร็วเกินกำหนด (อันตราย),Speeding - level 2,iDreams map
 SPEEDING_L3,A0303,SPEEDING,3,HIGH,ขับเร็วเกินกำหนด (วิกฤต),Speeding - level 3,iDreams map
-FATIGUE_L1,A0401,FATIGUE,1,LOW,ง่วง/อ่อนล้า (เตือน),Fatigue - level 1,iDreams map
-FATIGUE_L2,A0402,FATIGUE,2,MEDIUM,ง่วง/อ่อนล้า (อันตราย),Fatigue - level 2,iDreams map
-FATIGUE_L3,A0403,FATIGUE,3,HIGH,ง่วง/อ่อนล้า (วิกฤต),Fatigue - level 3,iDreams map
+FATIGUE_L1,A0401,FATIGUE,1,LOW,ความเหนื่อยล้า (เตือน),Fatigue (driving-duration based) - level 1,iDreams map
+FATIGUE_L2,A0402,FATIGUE,2,MEDIUM,ความเหนื่อยล้า (อันตราย),Fatigue (driving-duration based) - level 2,iDreams map
+FATIGUE_L3,A0403,FATIGUE,3,HIGH,ความเหนื่อยล้า (วิกฤต),Fatigue (driving-duration based) - level 3,iDreams map
 HARSH_ACCEL_L1,A0501,HARSH_ACCEL,1,LOW,เร่งกระชาก (เตือน),Harsh acceleration - level 1,Driving events (DEM)
 HARSH_ACCEL_L2,A0502,HARSH_ACCEL,2,MEDIUM,เร่งกระชาก (อันตราย),Harsh acceleration - level 2,Driving events (DEM)
 HARSH_ACCEL_L3,A0503,HARSH_ACCEL,3,HIGH,เร่งกระชาก (วิกฤต),Harsh acceleration - level 3,Driving events (DEM)

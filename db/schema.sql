@@ -34,7 +34,7 @@ CREATE TABLE driver_trip_histories (
     overtaking_l1_s INTEGER, overtaking_l2_s INTEGER, overtaking_l3_s INTEGER,
     speeding_l1_s INTEGER, speeding_l2_s INTEGER, speeding_l3_s INTEGER,
     fatigue_l1_s INTEGER, fatigue_l2_s INTEGER, fatigue_l3_s INTEGER,
-    -- harsh driving events: counts at level 1(L)/2(M)/3(H)
+    -- harsh driving events: SECONDS in state at level 1(L)/2(M)/3(H) (column names kept; not event counts)
     harsh_accel_l1 INTEGER, harsh_accel_l2 INTEGER, harsh_accel_l3 INTEGER,
     harsh_brake_l1 INTEGER, harsh_brake_l2 INTEGER, harsh_brake_l3 INTEGER,
     harsh_corner_l1 INTEGER, harsh_corner_l2 INTEGER, harsh_corner_l3 INTEGER,
@@ -57,8 +57,8 @@ CREATE TABLE driver_events (
     event_type     TEXT NOT NULL,
     level          SMALLINT NOT NULL,
     severity       TEXT NOT NULL,
-    occurrences    INTEGER NOT NULL,       -- harsh: number of events in window; iDreams maps: 1
-    duration_s     INTEGER NOT NULL,       -- iDreams maps: seconds at level>=1 in window; harsh: 0
+    occurrences    INTEGER NOT NULL,       -- 1 per window (harsh and iDreams maps); count 'times' with episodes, not this column
+    duration_s     INTEGER NOT NULL,       -- seconds in the event's levels inside the window (headway/overtaking/speeding: level>=2; fatigue/harsh: level>=1)
     speed_kmh      NUMERIC(6,1)
 );
 CREATE INDEX ix_evt_plate_time  ON driver_events (license_plate, occurred_at);

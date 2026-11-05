@@ -47,10 +47,14 @@ BKK = ZoneInfo("Asia/Bangkok")
 # --------------------------------------------------------------------------------------
 # Risk score config (simple + transparent - change here, then re-run the script)
 # --------------------------------------------------------------------------------------
-LEVEL_WEIGHT = {1: 1.0, 2: 3.0, 3: 10.0}   # penalty points per second at level 1/2/3
-HARSH_EVENT_SECONDS = 5                      # one harsh accel/brake/corner event ~ 5 s of exposure
-RISK_SCALE = 60000.0                         # penalty points per driving HOUR that maps to score 100 (capped)
-                                             # (= 1,000 points / minute; calibrated so the sample's median trip ~ 50)
+LEVEL_WEIGHT = {1: 1.0, 2: 3.0, 3: 10.0}   # penalty points per SECOND at level 1/2/3 (harsh: L/M/H)
+# i-DREAMS (D6.1/D6.3 Table 2) counts level 1 of Headway / Overtaking / Speeding as "Normal Driving":
+# no penalty and no event (decisions D-22, D-23). Fatigue level 1 is "Dangerous" in i-DREAMS -> unchanged.
+# Harsh events (DEM) keep their weights (D-24): i-DREAMS does not say which L/M/H is normal.
+NORMAL_AT_LEVEL_1 = {"HEADWAY", "OVERTAKING", "SPEEDING"}
+GPS_MAX_M_PER_MIN = 3000                     # > 3,000 m in one 60 s window (> 180 km/h) = GPS jump -> excluded from distance
+RISK_SCALE = 14600.0                         # penalty points per driving HOUR that maps to score 100 (capped)
+                                             # (= ~243 points / minute; calibrated after D-22/D-23/harsh fix so the median trip ~ 50)
 RISK_BANDS = [(65, "HIGH"), (40, "MEDIUM"), (0, "LOW")]
 
 # --------------------------------------------------------------------------------------
@@ -60,7 +64,7 @@ IDREAMS_TYPES = {  # event_type: (source column prefix, Thai, English)
     "HEADWAY": ("iDreams_Headway_Map", "ขับตามชิด", "Tailgating (headway)"),
     "OVERTAKING": ("iDreams_Overtaking_Map", "แซงผิดกฎ", "Illegal overtaking"),
     "SPEEDING": ("iDreams_Speeding_Map", "ขับเร็วเกินกำหนด", "Speeding"),
-    "FATIGUE": ("iDreams_Fatigue_Map", "ง่วง/อ่อนล้า", "Fatigue"),
+    "FATIGUE": ("iDreams_Fatigue_Map", "ความเหนื่อยล้า", "Fatigue (driving-duration based)"),   # D-01: measured from driving time, not symptoms
 }
 HARSH_TYPES = {  # event_type: (column stem, Thai, English)
     "HARSH_ACCEL": ("ha", "เร่งกระชาก", "Harsh acceleration"),
@@ -70,6 +74,10 @@ HARSH_TYPES = {  # event_type: (column stem, Thai, English)
 LEVEL_SEVERITY = {1: "LOW", 2: "MEDIUM", 3: "HIGH"}
 LEVEL_LABEL_TH = {1: "เตือน", 2: "อันตราย", 3: "วิกฤต"}
 HARSH_LEVEL_COL = {1: "L", 2: "M", 3: "H"}
+
+
+def level_weight(event_type: str, level: int) -> float:
+    return 0.0 if (level == 1 and event_type in NORMAL_AT_LEVEL_1) else LEVEL_WEIGHT[level]
 
 
 def alert_code(event_type: str, level: int) -> str:
@@ -197,9 +205,26 @@ def build_events_and_trips(df: pd.DataFrame, plates: pd.DataFrame,
 
     # ---- per-window event tables -------------------------------------------------------
     event_frames = []
-    # iDreams maps: *_sum columns = seconds spent at that level inside the 60 s window
+    # iDreams maps: *_sum columns = seconds spent at that level inside the 60 s window.
+    # Levels that i-DREAMS counts as Normal Driving (level 1 of NORMAL_AT_LEVEL_1 types) are not events.
     for et, (prefix, _, _) in IDREAMS_TYPES.items():
         sec = {lv: seconds_cols(df, prefix, lv) for lv in (1, 2, 3)}
+        min_lv = 2 if et in NORMAL_AT_LEVEL_1 else 1
+        total = sum(sec[lv] for lv in (1, 2, 3) if lv >= min_lv)
+        max_lv = np.select([sec[3] > 0, sec[2] > 0, (sec[1] > 0) & (min_lv == 1)], [3, 2, 1], default=0)
+        m = max_lv > 0
+        f = df.loc[m, ["trip_uuid_", "driver_uuid_", "vehicle_uuid_", "win_start"]].copy()
+        f["event_type"] = et
+        f["level"] = max_lv[m]
+        f["occurrences"] = 1
+        f["duration_s"] = total[m].astype(int)
+        f["penalty"] = sum(sec[lv][m] * level_weight(et, lv) for lv in (1, 2, 3))
+        f["speed_kmh"] = speed[m]
+        event_frames.append(f)
+    # harsh events: DEM_*_sum columns are SECONDS in state inside the window (all 9 columns sum to <= 60),
+    # not event counts (see idream-notes/04-harsh-events-poc-issue.md) -> penalty in seconds, no x5.
+    for et, (stem, _, _) in HARSH_TYPES.items():
+        sec = {lv: df[f"DEM_evt_{stem}_lvl_{HARSH_LEVEL_COL[lv]}_sum"].fillna(0) for lv in (1, 2, 3)}
         total = sec[1] + sec[2] + sec[3]
         max_lv = np.select([sec[3] > 0, sec[2] > 0, sec[1] > 0], [3, 2, 1], default=0)
         m = max_lv > 0
@@ -209,20 +234,6 @@ def build_events_and_trips(df: pd.DataFrame, plates: pd.DataFrame,
         f["occurrences"] = 1
         f["duration_s"] = total[m].astype(int)
         f["penalty"] = sum(sec[lv][m] * LEVEL_WEIGHT[lv] for lv in (1, 2, 3))
-        f["speed_kmh"] = speed[m]
-        event_frames.append(f)
-    # harsh events: *_sum columns = number of events inside the window
-    for et, (stem, _, _) in HARSH_TYPES.items():
-        cnt = {lv: df[f"DEM_evt_{stem}_lvl_{HARSH_LEVEL_COL[lv]}_sum"].fillna(0) for lv in (1, 2, 3)}
-        total = cnt[1] + cnt[2] + cnt[3]
-        max_lv = np.select([cnt[3] > 0, cnt[2] > 0, cnt[1] > 0], [3, 2, 1], default=0)
-        m = max_lv > 0
-        f = df.loc[m, ["trip_uuid_", "driver_uuid_", "vehicle_uuid_", "win_start"]].copy()
-        f["event_type"] = et
-        f["level"] = max_lv[m]
-        f["occurrences"] = total[m].astype(int)
-        f["duration_s"] = 0
-        f["penalty"] = sum(cnt[lv][m] * LEVEL_WEIGHT[lv] * HARSH_EVENT_SECONDS for lv in (1, 2, 3))
         f["speed_kmh"] = speed[m]
         event_frames.append(f)
 
@@ -249,7 +260,8 @@ def build_events_and_trips(df: pd.DataFrame, plates: pd.DataFrame,
         start = first["_orig_start"] + first["_shift"]
         end = first["_orig_end"] + first["_shift"]
         duration_s = int(g["grpby_seconds"].max())
-        dist = g["GPS_distances_sum"].sum(min_count=1)
+        gps = g["GPS_distances_sum"]
+        dist = gps.where(gps <= GPS_MAX_M_PER_MIN).sum(min_count=1)   # drop GPS-jump windows (P8)
         rec = dict(
             trip_id=trip_id,
             driver_id=did_of[first["driver_uuid_"]], driver_name=dname_of[first["driver_uuid_"]],
@@ -265,7 +277,7 @@ def build_events_and_trips(df: pd.DataFrame, plates: pd.DataFrame,
             for lv in (1, 2, 3):
                 rec[f"{et.lower()}_l{lv}_s"] = int(seconds_cols(g, prefix, lv).sum())
         for et, (stem, _, _) in HARSH_TYPES.items():
-            for lv in (1, 2, 3):
+            for lv in (1, 2, 3):   # NOTE: seconds in state (column names kept for the DB schema)
                 rec[f"{et.lower()}_l{lv}"] = int(g[f"DEM_evt_{stem}_lvl_{HARSH_LEVEL_COL[lv]}_sum"].fillna(0).sum())
         rows.append(rec)
     trips = pd.DataFrame(rows)
@@ -319,7 +331,8 @@ def main() -> None:
     build_alert_codes().to_csv(args.out / "alert_codes.csv", index=False, encoding="utf-8")
     import json
     (args.out / "risk_config.json").write_text(json.dumps(dict(
-        level_weight=LEVEL_WEIGHT, harsh_event_seconds=HARSH_EVENT_SECONDS, risk_scale_per_hour=RISK_SCALE,
+        level_weight=LEVEL_WEIGHT, normal_at_level_1=sorted(NORMAL_AT_LEVEL_1),
+        gps_max_m_per_min=GPS_MAX_M_PER_MIN, harsh_unit="seconds", risk_scale_per_hour=RISK_SCALE,
         bands=[dict(min=m, level=n) for m, n in RISK_BANDS], anchor_date=str(anchor), mode=args.mode,
         window_days=args.window_days), indent=2))
 

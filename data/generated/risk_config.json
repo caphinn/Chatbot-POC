@@ -4,8 +4,14 @@
     "2": 3.0,
     "3": 10.0
   },
-  "harsh_event_seconds": 5,
-  "risk_scale_per_hour": 60000.0,
+  "normal_at_level_1": [
+    "HEADWAY",
+    "OVERTAKING",
+    "SPEEDING"
+  ],
+  "gps_max_m_per_min": 3000,
+  "harsh_unit": "seconds",
+  "risk_scale_per_hour": 14600.0,
   "bands": [
     {
       "min": 65,
@@ -20,7 +26,7 @@
       "level": "LOW"
     }
   ],
-  "anchor_date": "2026-10-16",
+  "anchor_date": "2026-11-01",
   "mode": "compress",
   "window_days": 52
 }

@@ -1,0 +1,32 @@
+{
+  "level_weight": {
+    "1": 1.0,
+    "2": 3.0,
+    "3": 10.0
+  },
+  "normal_at_level_1": [
+    "HEADWAY",
+    "OVERTAKING",
+    "SPEEDING"
+  ],
+  "gps_max_m_per_min": 3000,
+  "harsh_unit": "seconds",
+  "risk_scale_per_hour": 14600.0,
+  "bands": [
+    {
+      "min": 65,
+      "level": "HIGH"
+    },
+    {
+      "min": 40,
+      "level": "MEDIUM"
+    },
+    {
+      "min": 0,
+      "level": "LOW"
+    }
+  ],
+  "anchor_date": "2026-11-01",
+  "mode": "compress",
+  "window_days": 52
+}

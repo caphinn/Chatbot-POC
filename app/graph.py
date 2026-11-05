@@ -5,6 +5,8 @@
                            +-> resolve_context -> call_tool -+-> ok -> synthesize -> END
                                                              +-> missing/invalid/forbidden/empty -> fallback_gate
   fallback_gate -> fb_defer | fb_out_of_domain | fb_ambiguous | fb_missing | fb_no_data | fb_rejected -> END
+  extract_intent -> glossary (static text about the data / risk score / levels)      -> END   (no Governed API)
+  extract_intent -> fb_no_such_data (FB-06: topic the dataset does not have)          -> END   (not counted in FB-05)
 
 State is kept per thread by a MemorySaver checkpointer (fail_count + last_ranking give the bot memory).
 """
@@ -33,6 +35,7 @@ from langgraph.graph import END, START, StateGraph
 from . import chat_db, config, governed_api
 from .governed_api import FIELD_HELP, TOOLS, Forbidden, InvalidParam, MissingParams
 from .llm import get_llm
+from . import knowledge
 from .scenarios import FALLBACKS, GUARDS, USE_CASES, examples, sample_context
 
 logger = logging.getLogger("app.graph")
@@ -66,7 +69,7 @@ def _t(state: ChatState, node: str, detail: Any) -> list:
 def extract_intent(state: ChatState) -> dict:
     intent = llm.extract_intent(state["user_text"], {"last_ranking": state.get("last_ranking")})
     tc = {"tool_name": intent["tool_name"], "parameters": intent.get("parameters", {})}
-    status = "ood" if intent["tool_name"] is None else "ambiguous" if intent["tool_name"] == "ambiguous" else None
+    status = {None: "ood", "ambiguous": "ambiguous", "glossary": "glossary", "no_such_data": "nosuch"}.get(intent["tool_name"])
     logger.info(f"[LangGraph] extract_intent -> tool='{intent['tool_name']}', params={tc['parameters']}, confidence={intent.get('confidence')}")
     out = {"intent": intent, "tool_call": tc, "reply": None, "result": None, "detail": {}, "unresolved_rank": None,
            "trace": [{"node": "LangGraph · extract_intent", "detail": {"llm": llm.name, "tool_call": tc,
@@ -79,7 +82,8 @@ def extract_intent(state: ChatState) -> dict:
 
 
 def route_after_intent(state: ChatState) -> str:
-    dest = "fallback_gate" if state["status"] in ("ood", "ambiguous") else "resolve_context"
+    dest = {"ood": "fallback_gate", "ambiguous": "fallback_gate", "glossary": "glossary",
+            "nosuch": "fb_no_such_data"}.get(state["status"], "resolve_context")
     logger.info(f"[LangGraph] route_after_intent -> '{dest}' (status='{state['status']}')")
     return dest
 
@@ -264,6 +268,36 @@ def fb_rejected(state: ChatState) -> dict:
             "trace": _t(state, "fb_rejected", "Governed API rejection → friendly message (raw error never shown)")}
 
 
+def fb_no_such_data(state: ChatState) -> dict:
+    """FB-06. Deliberately does NOT touch fail_count (D-15): a clear 'we do not have this' answer is not a failure."""
+    p = state["tool_call"]["parameters"]
+    topic, name, kind = p["topic"], p["name"], p["kind"]
+    logger.info(f"[LangGraph] Rendered FB-06 (No such data: topic='{topic}', kind='{kind}')")
+    c = sample_context()
+    ex = examples()
+    text = knowledge.no_such_data_text(topic, name, kind)
+    if kind == "closest":
+        chips = [_chip("ดูเหตุการณ์ความเหนื่อยล้า", f"ทะเบียน {c['plate']} ความเหนื่อยล้ากี่ครั้งใน 52 วันล่าสุด"),
+                 _chip("ตอบเรื่องอะไรได้บ้าง", "ตอบเรื่องอะไรได้บ้าง")]
+    else:
+        chips = [_chip("ตอบเรื่องอะไรได้บ้าง", "ตอบเรื่องอะไรได้บ้าง"), _chip("ดู risk score", ex["risk_score"]),
+                 _chip("ดูจำนวนเหตุการณ์", ex["event_log"])]
+    return {"reply": {"text": text, "component": None, "chips": chips, "fallback": _fb("FB-06")},
+            "trace": _t(state, "fb_no_such_data", {"topic": topic, "kind": kind, "counted_in_FB05": False})}
+
+
+def glossary(state: ChatState) -> dict:
+    """Static explanation (data origin, risk score, levels, supported topics). No data access -> no Governed API."""
+    topic = state["tool_call"]["parameters"]["topic"]
+    logger.info(f"[LangGraph] Rendered glossary (topic='{topic}')")
+    k = knowledge.glossary(topic)
+    comp = {"type": "info_card", "title": k["title"], "body": k["body"]}
+    chips = [_chip("ตอบเรื่องอะไรได้บ้าง", "ตอบเรื่องอะไรได้บ้าง")] if topic != "supported" else \
+        [_chip("ดู risk score", examples()["risk_score"]), _chip("จัดอันดับคนขับ", examples()["driver_ranking"])]
+    return {"reply": {"text": k["text"], "component": comp, "chips": chips, "fallback": None, "use_case": None},
+            "fail_count": 0, "trace": _t(state, "glossary", {"topic": topic, "data_access": False})}
+
+
 def fb_defer(state: ChatState) -> dict:
     logger.info("[LangGraph] Rendered FB-05 (Defer threshold reached)")
     text = "ผมยังช่วยตอบคำถามนี้ไม่ได้ครับ ลองดูข้อมูลโดยตรงที่หน้า Dashboard หรือติดต่อทีม Data ได้ครับ"
@@ -282,15 +316,17 @@ def build_graph():
                      ("call_tool", call_tool), ("synthesize", synthesize), ("fallback_gate", fallback_gate),
                      ("fb_out_of_domain", fb_out_of_domain), ("fb_ambiguous", fb_ambiguous),
                      ("fb_missing", fb_missing), ("fb_no_data", fb_no_data), ("fb_rejected", fb_rejected),
-                     ("fb_defer", fb_defer)]:
+                     ("fb_defer", fb_defer), ("fb_no_such_data", fb_no_such_data), ("glossary", glossary)]:
         g.add_node(name, fn)
     g.add_edge(START, "extract_intent")
-    g.add_conditional_edges("extract_intent", route_after_intent, ["fallback_gate", "resolve_context"])
+    g.add_conditional_edges("extract_intent", route_after_intent,
+                            ["fallback_gate", "resolve_context", "glossary", "fb_no_such_data"])
     g.add_edge("resolve_context", "call_tool")
     g.add_conditional_edges("call_tool", route_after_tool, ["synthesize", "fallback_gate"])
     g.add_conditional_edges("fallback_gate", route_fallback,
                             ["fb_defer", "fb_out_of_domain", "fb_ambiguous", "fb_missing", "fb_no_data", "fb_rejected"])
-    for n in ("synthesize", "fb_out_of_domain", "fb_ambiguous", "fb_missing", "fb_no_data", "fb_rejected", "fb_defer"):
+    for n in ("synthesize", "fb_out_of_domain", "fb_ambiguous", "fb_missing", "fb_no_data", "fb_rejected", "fb_defer",
+              "fb_no_such_data", "glossary"):
         g.add_edge(n, END)
     checkpointer = chat_db.get_checkpointer()
     return g.compile(checkpointer=checkpointer)

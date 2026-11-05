@@ -1,0 +1,26 @@
+{
+  "level_weight": {
+    "1": 1.0,
+    "2": 3.0,
+    "3": 10.0
+  },
+  "harsh_event_seconds": 5,
+  "risk_scale_per_hour": 60000.0,
+  "bands": [
+    {
+      "min": 65,
+      "level": "HIGH"
+    },
+    {
+      "min": 40,
+      "level": "MEDIUM"
+    },
+    {
+      "min": 0,
+      "level": "LOW"
+    }
+  ],
+  "anchor_date": "2026-10-16",
+  "mode": "compress",
+  "window_days": 52
+}

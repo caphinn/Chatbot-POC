@@ -1,0 +1,389 @@
+20:07:09 [INFO] [LangGraph] ──► Chat turn started (thread_id='85b82be7310645299cad753607250b0c', role='manager'): "รายงาน risk score ของทะเบียน 1กค-4582 ใน 52 วันล่าสุด"
+20:07:09 [INFO] [LangGraph] extract_intent -> tool='risk_score', params={'license_plate': '1กค-4582', 'relative_time': '52 วันล่าสุด'}, confidence=0.9
+20:07:09 [INFO] [LangGraph] route_after_intent -> 'resolve_context' (status='pending')
+20:07:09 [INFO] [LangGraph] resolve_context -> no context needed
+20:07:09 [INFO] [LangGraph] call_tool -> invoking Governed API 'risk_score' (role=manager)
+20:07:09 [INFO] [GovernedAPI] ──► Invoking tool='risk_score' (role='manager') with params={'license_plate': '1กค-4582', 'relative_time': '52 วันล่าสุด'}
+20:07:09 [INFO] [GovernedAPI] [1/7 RBAC] PASS (role='manager' allowed for 'risk_score')
+20:07:09 [INFO] [GovernedAPI] [2/7 Input Guard] PASS (no injection patterns)
+20:07:09 [INFO] [GovernedAPI] [3/7 Pydantic] PASS (validated params: {'license_plate': '1กค-4582', 'relative_time': '52 วันล่าสุด'})
+20:07:09 [INFO] [GovernedAPI] [4/7 Required Params] PASS (all required present)
+20:07:09 [INFO] [GovernedAPI] [5/7 Temporal Normalizer] PASS ('52 วันล่าสุด' -> 2026-09-10T20:07:09.086195+07:00 .. 2026-11-01T20:07:09.086195+07:00)
+20:07:09 [INFO] [GovernedAPI] [6/7 Safety Limit] PASS (limit=20, max_cap=20)
+20:07:09 [INFO] [GovernedAPI] [7/7 Mongo Query] Querying MongoDB for 'risk_score'...
+20:07:09 [INFO] [GovernedAPI] [7/7 Mongo Query] Done (empty=False, plate_known=True)
+20:07:09 [INFO] [LangGraph] call_tool -> Governed API returned status='ok' (empty=False)
+20:07:09 [INFO] [LangGraph] route_after_tool -> 'synthesize' (status='ok')
+20:07:09 [INFO] [LangGraph] synthesize -> generated component='stat_tile', use_case='UC-01'
+20:07:09 [INFO] [LangGraph] ◄── Chat turn finished (status='ok', fail_count=0, comp='stat_tile', fallback=None)
+[PASS] UC-01   fb=None comp=stat_tile
+        Q: รายงาน risk score ของทะเบียน 1กค-4582 ใน 52 วันล่าสุด
+        A: ทะเบียน 1กค-4582 ช่วง 52 วันล่าสุด มี risk score 54.7 (MEDIUM) จาก 188 ทริป — ยังเทียบช่วงก่อนหน้าไม่ได้ ดูรายละเอียดด้านล่างครับ
+20:07:09 [INFO] [LangGraph] ──► Chat turn started (thread_id='9639f37820964e62bdc255e6d2da1850', role='manager'): "หาประวัติการเตือนของทะเบียน 1กค-4582 ใน 3 วันที่ผ่านมา"
+20:07:09 [INFO] [LangGraph] extract_intent -> tool='warning_history', params={'license_plate': '1กค-4582', 'relative_time': '3 วันที่ผ่านมา'}, confidence=0.9
+20:07:09 [INFO] [LangGraph] route_after_intent -> 'resolve_context' (status='pending')
+20:07:09 [INFO] [LangGraph] resolve_context -> no context needed
+20:07:09 [INFO] [LangGraph] call_tool -> invoking Governed API 'warning_history' (role=manager)
+20:07:09 [INFO] [GovernedAPI] ──► Invoking tool='warning_history' (role='manager') with params={'license_plate': '1กค-4582', 'relative_time': '3 วันที่ผ่านมา'}
+20:07:09 [INFO] [GovernedAPI] [1/7 RBAC] PASS (role='manager' allowed for 'warning_history')
+20:07:09 [INFO] [GovernedAPI] [2/7 Input Guard] PASS (no injection patterns)
+20:07:09 [INFO] [GovernedAPI] [3/7 Pydantic] PASS (validated params: {'license_plate': '1กค-4582', 'relative_time': '3 วันที่ผ่านมา'})
+20:07:09 [INFO] [GovernedAPI] [4/7 Required Params] PASS (all required present)
+20:07:09 [INFO] [GovernedAPI] [5/7 Temporal Normalizer] PASS ('3 วันที่ผ่านมา' -> 2026-10-29T20:07:09.640551+07:00 .. 2026-11-01T20:07:09.640551+07:00)
+20:07:09 [INFO] [GovernedAPI] [6/7 Safety Limit] PASS (limit=20, max_cap=20)
+20:07:09 [INFO] [GovernedAPI] [7/7 Mongo Query] Querying MongoDB for 'warning_history'...
+20:07:09 [INFO] [GovernedAPI] [7/7 Mongo Query] Done (empty=False, plate_known=True)
+20:07:09 [INFO] [LangGraph] call_tool -> Governed API returned status='ok' (empty=False)
+20:07:09 [INFO] [LangGraph] route_after_tool -> 'synthesize' (status='ok')
+20:07:09 [INFO] [LangGraph] synthesize -> generated component='alert_list', use_case='UC-02'
+20:07:10 [INFO] [LangGraph] ◄── Chat turn finished (status='ok', fail_count=0, comp='alert_list', fallback=None)
+[PASS] UC-02   fb=None comp=alert_list
+        Q: หาประวัติการเตือนของทะเบียน 1กค-4582 ใน 3 วันที่ผ่านมา
+        A: 1กค-4582 ช่วง 3 วันล่าสุด มีการเตือนระดับอันตรายขึ้นไป 292 ครั้ง (วิกฤต 78 / อันตราย 214) แสดงล่าสุด 20 รายการครับ
+20:07:10 [INFO] [LangGraph] ──► Chat turn started (thread_id='5147657619ee492ab59a723171688088', role='manager'): "ทะเบียน 1กค-4582 ขับเร็วเกินกำหนดกี่ครั้งใน 7 วันที่ผ่านมา"
+20:07:10 [INFO] [LangGraph] extract_intent -> tool='event_log', params={'license_plate': '1กค-4582', 'relative_time': '7 วันที่ผ่านมา', 'event_type': 'SPEEDING'}, confidence=0.9
+20:07:10 [INFO] [LangGraph] route_after_intent -> 'resolve_context' (status='pending')
+20:07:10 [INFO] [LangGraph] resolve_context -> no context needed
+20:07:10 [INFO] [LangGraph] call_tool -> invoking Governed API 'event_log' (role=manager)
+20:07:10 [INFO] [GovernedAPI] ──► Invoking tool='event_log' (role='manager') with params={'license_plate': '1กค-4582', 'relative_time': '7 วันที่ผ่านมา', 'event_type': 'SPEEDING'}
+20:07:10 [INFO] [GovernedAPI] [1/7 RBAC] PASS (role='manager' allowed for 'event_log')
+20:07:10 [INFO] [GovernedAPI] [2/7 Input Guard] PASS (no injection patterns)
+20:07:10 [INFO] [GovernedAPI] [3/7 Pydantic] PASS (validated params: {'license_plate': '1กค-4582', 'relative_time': '7 วันที่ผ่านมา', 'event_type': 'SPEEDING'})
+20:07:10 [INFO] [GovernedAPI] [4/7 Required Params] PASS (all required present)
+20:07:10 [INFO] [GovernedAPI] [5/7 Temporal Normalizer] PASS ('7 วันที่ผ่านมา' -> 2026-10-25T20:07:10.195718+07:00 .. 2026-11-01T20:07:10.195718+07:00)
+20:07:10 [INFO] [GovernedAPI] [6/7 Safety Limit] PASS (limit=20, max_cap=20)
+20:07:10 [INFO] [GovernedAPI] [7/7 Mongo Query] Querying MongoDB for 'event_log'...
+20:07:10 [INFO] [GovernedAPI] [7/7 Mongo Query] Done (empty=False, plate_known=True)
+20:07:10 [INFO] [LangGraph] call_tool -> Governed API returned status='ok' (empty=False)
+20:07:10 [INFO] [LangGraph] route_after_tool -> 'synthesize' (status='ok')
+20:07:10 [INFO] [LangGraph] synthesize -> generated component='event_log', use_case='UC-03'
+20:07:10 [INFO] [LangGraph] ◄── Chat turn finished (status='ok', fail_count=0, comp='event_log', fallback=None)
+[PASS] UC-03   fb=None comp=event_log
+        Q: ทะเบียน 1กค-4582 ขับเร็วเกินกำหนดกี่ครั้งใน 7 วันที่ผ่านมา
+        A: 1กค-4582 ช่วง 7 วันล่าสุด ตรวจพบเหตุการณ์ ประเภท ขับเร็วเกินกำหนด 130 ครั้ง บ่อยที่สุดคือ ขับเร็วเกินกำหนด (วิกฤต)
+20:07:10 [INFO] [LangGraph] ──► Chat turn started (thread_id='05a0199e3ba6472d9e20d1e405900ff8', role='manager'): "คนขับ 5 อันดับที่มีความเสี่ยงสูงสุดใน 52 วันล่าสุด คือใครบ้าง"
+20:07:10 [INFO] [LangGraph] extract_intent -> tool='driver_ranking', params={'relative_time': '52 วันล่าสุด', 'limit': 5}, confidence=0.9
+20:07:10 [INFO] [LangGraph] route_after_intent -> 'resolve_context' (status='pending')
+20:07:10 [INFO] [LangGraph] resolve_context -> no context needed
+20:07:10 [INFO] [LangGraph] call_tool -> invoking Governed API 'driver_ranking' (role=manager)
+20:07:10 [INFO] [GovernedAPI] ──► Invoking tool='driver_ranking' (role='manager') with params={'relative_time': '52 วันล่าสุด', 'limit': 5}
+20:07:10 [INFO] [GovernedAPI] [1/7 RBAC] PASS (role='manager' allowed for 'driver_ranking')
+20:07:10 [INFO] [GovernedAPI] [2/7 Input Guard] PASS (no injection patterns)
+20:07:10 [INFO] [GovernedAPI] [3/7 Pydantic] PASS (validated params: {'relative_time': '52 วันล่าสุด', 'limit': 5})
+20:07:10 [INFO] [GovernedAPI] [4/7 Required Params] PASS (all required present)
+20:07:10 [INFO] [GovernedAPI] [5/7 Temporal Normalizer] PASS ('52 วันล่าสุด' -> 2026-09-10T20:07:10.730859+07:00 .. 2026-11-01T20:07:10.730859+07:00)
+20:07:10 [INFO] [GovernedAPI] [6/7 Safety Limit] PASS (limit=5, max_cap=20)
+20:07:10 [INFO] [GovernedAPI] [7/7 Mongo Query] Querying MongoDB for 'driver_ranking'...
+20:07:10 [INFO] [GovernedAPI] [7/7 Mongo Query] Done (empty=False, plate_known=True)
+20:07:10 [INFO] [LangGraph] call_tool -> Governed API returned status='ok' (empty=False)
+20:07:10 [INFO] [LangGraph] route_after_tool -> 'synthesize' (status='ok')
+20:07:10 [INFO] [LangGraph] synthesize -> generated component='ranking', use_case='UC-04'
+20:07:11 [INFO] [LangGraph] ◄── Chat turn finished (status='ok', fail_count=0, comp='ranking', fallback=None)
+[PASS] UC-04   fb=None comp=ranking
+        Q: คนขับ 5 อันดับที่มีความเสี่ยงสูงสุดใน 52 วันล่าสุด คือใครบ้าง
+        A: 5 อันดับความเสี่ยงสูงสุด ช่วง 52 วันล่าสุด ครับ — อันดับ 1 คือ ชัยวัฒน์ เพชรรัตน์ (9ชอ-9928) คะแนน 100.0
+20:07:11 [INFO] [LangGraph] ──► Chat turn started (thread_id='05a0199e3ba6472d9e20d1e405900ff8', role='manager'): "อันดับ 1 มีปัญหาอะไรบ้าง"
+20:07:11 [INFO] [LangGraph] extract_intent -> tool='event_log', params={'_rank_ref': 1}, confidence=0.9
+20:07:11 [INFO] [LangGraph] route_after_intent -> 'resolve_context' (status='pending')
+20:07:11 [INFO] [LangGraph] resolve_context -> resolved rank 1 to driver='ชัยวัฒน์ เพชรรัตน์'
+20:07:11 [INFO] [LangGraph] call_tool -> invoking Governed API 'event_log' (role=manager)
+20:07:11 [INFO] [GovernedAPI] ──► Invoking tool='event_log' (role='manager') with params={'driver_name': 'ชัยวัฒน์ เพชรรัตน์', 'relative_time': '52 วันล่าสุด'}
+20:07:11 [INFO] [GovernedAPI] [1/7 RBAC] PASS (role='manager' allowed for 'event_log')
+20:07:11 [INFO] [GovernedAPI] [2/7 Input Guard] PASS (no injection patterns)
+20:07:11 [INFO] [GovernedAPI] [3/7 Pydantic] PASS (validated params: {'driver_name': 'ชัยวัฒน์ เพชรรัตน์', 'relative_time': '52 วันล่าสุด'})
+20:07:11 [INFO] [GovernedAPI] [4/7 Required Params] PASS (all required present)
+20:07:11 [INFO] [GovernedAPI] [5/7 Temporal Normalizer] PASS ('52 วันล่าสุด' -> 2026-09-10T20:07:11.280714+07:00 .. 2026-11-01T20:07:11.280714+07:00)
+20:07:11 [INFO] [GovernedAPI] [6/7 Safety Limit] PASS (limit=20, max_cap=20)
+20:07:11 [INFO] [GovernedAPI] [7/7 Mongo Query] Querying MongoDB for 'event_log'...
+20:07:12 [INFO] [GovernedAPI] [7/7 Mongo Query] Done (empty=False, plate_known=True)
+20:07:12 [INFO] [LangGraph] call_tool -> Governed API returned status='ok' (empty=False)
+20:07:12 [INFO] [LangGraph] route_after_tool -> 'synthesize' (status='ok')
+20:07:12 [INFO] [LangGraph] synthesize -> generated component='event_log', use_case='UC-03'
+20:07:12 [INFO] [LangGraph] ◄── Chat turn finished (status='ok', fail_count=0, comp='event_log', fallback=None)
+[PASS] UC-04b  fb=None comp=event_log
+        Q: อันดับ 1 มีปัญหาอะไรบ้าง
+        A: ชัยวัฒน์ เพชรรัตน์ ช่วง 52 วันล่าสุด ตรวจพบเหตุการณ์ 1289 ครั้ง บ่อยที่สุดคือ ขับเร็วเกินกำหนด (วิกฤต) (ความเหนื่อยล้าในชุดข้อมูลนี้ประเมินจากระยะเวลาขับต่อเนื่อง ไม่ได้ตรวจจากอาการของคนขับ)
+20:07:12 [INFO] [LangGraph] ──► Chat turn started (thread_id='8341db9042a54603a1c8b84961636fc4', role='manager'): "อันดับ 1 มีปัญหาอะไรบ้าง"
+20:07:12 [INFO] [LangGraph] extract_intent -> tool='event_log', params={'_rank_ref': 1}, confidence=0.9
+20:07:12 [INFO] [LangGraph] route_after_intent -> 'resolve_context' (status='pending')
+20:07:12 [WARNING] [LangGraph] resolve_context -> cannot resolve rank 1 (no previous leaderboard in session)
+20:07:12 [INFO] [LangGraph] call_tool -> invoking Governed API 'event_log' (role=manager)
+20:07:12 [INFO] [GovernedAPI] ──► Invoking tool='event_log' (role='manager') with params={}
+20:07:12 [INFO] [GovernedAPI] [1/7 RBAC] PASS (role='manager' allowed for 'event_log')
+20:07:12 [INFO] [GovernedAPI] [2/7 Input Guard] PASS (no injection patterns)
+20:07:12 [INFO] [GovernedAPI] [3/7 Pydantic] PASS (validated params: {})
+20:07:12 [WARNING] [GovernedAPI] [4/7 Required Params] REJECT: missing required fields ['identity', 'relative_time']
+20:07:12 [WARNING] [LangGraph] call_tool -> Governed API rejected (MissingParams: ['identity', 'relative_time'])
+20:07:12 [INFO] [LangGraph] route_after_tool -> 'fallback_gate' (status='missing')
+20:07:12 [INFO] [LangGraph] fallback_gate -> status='missing', consecutive_fallbacks=1/2
+20:07:12 [INFO] [LangGraph] route_fallback -> 'fb_missing'
+20:07:12 [INFO] [LangGraph] Rendered FB-03 (Missing parameters: ['identity', 'relative_time'])
+20:07:12 [INFO] [LangGraph] ◄── Chat turn finished (status='missing', fail_count=1, comp='None', fallback=FB-03)
+[PASS] UC-04b  fb=FB-03 comp=None
+        Q: อันดับ 1 มีปัญหาอะไรบ้าง
+        A: ยังไม่ทราบว่า 'อันดับ 1' หมายถึงใคร (ยังไม่มี leaderboard ในบทสนทนานี้) อยากดู เหตุการณ์ที่ตรวจจับ แต่ยังขาดข้อมูล 2 อย่างครับ: (1) ทะเบียนรถหรือชื่อคนขับ เช่น '1กก-9999' (2) ช่วงเวลา เช่น '52 วันล่าสุด', 'เมื่อวาน' หรือ '8 ต.ค.' — บอกเพิ่มได้เลยครับ (ถามรวมครั้งเดียว ไม่ต้องตอบทีละข้อ)
+20:07:12 [INFO] [LangGraph] ──► Chat turn started (thread_id='fc962344c9dc4b598572968b8b9d6526', role='manager'): "ขอดูรายละเอียดทั้งหมดของทริปวันที่ 31 ต.ค. ของทะเบียน 1กค-4582 เรียงตามเวลา"
+20:07:12 [INFO] [LangGraph] extract_intent -> tool='trip_timeline', params={'license_plate': '1กค-4582', 'relative_time': 'วันที่ 31 ต.ค.'}, confidence=0.9
+20:07:12 [INFO] [LangGraph] route_after_intent -> 'resolve_context' (status='pending')
+20:07:12 [INFO] [LangGraph] resolve_context -> no context needed
+20:07:13 [INFO] [LangGraph] call_tool -> invoking Governed API 'trip_timeline' (role=manager)
+20:07:13 [INFO] [GovernedAPI] ──► Invoking tool='trip_timeline' (role='manager') with params={'license_plate': '1กค-4582', 'relative_time': 'วันที่ 31 ต.ค.'}
+20:07:13 [INFO] [GovernedAPI] [1/7 RBAC] PASS (role='manager' allowed for 'trip_timeline')
+20:07:13 [INFO] [GovernedAPI] [2/7 Input Guard] PASS (no injection patterns)
+20:07:13 [INFO] [GovernedAPI] [3/7 Pydantic] PASS (validated params: {'license_plate': '1กค-4582', 'relative_time': 'วันที่ 31 ต.ค.'})
+20:07:13 [INFO] [GovernedAPI] [4/7 Required Params] PASS (all required present)
+20:07:13 [INFO] [GovernedAPI] [5/7 Temporal Normalizer] PASS ('วันที่ 31 ต.ค.' -> 2026-10-31T00:00:00+07:00 .. 2026-11-01T00:00:00+07:00)
+20:07:13 [INFO] [GovernedAPI] [6/7 Safety Limit] PASS (limit=20, max_cap=20)
+20:07:13 [INFO] [GovernedAPI] [7/7 Mongo Query] Querying MongoDB for 'trip_timeline'...
+20:07:13 [INFO] [GovernedAPI] [7/7 Mongo Query] Done (empty=False, plate_known=True)
+20:07:13 [INFO] [LangGraph] call_tool -> Governed API returned status='ok' (empty=False)
+20:07:13 [INFO] [LangGraph] route_after_tool -> 'synthesize' (status='ok')
+20:07:13 [INFO] [LangGraph] synthesize -> generated component='timeline', use_case='UC-05'
+20:07:13 [INFO] [LangGraph] ◄── Chat turn finished (status='ok', fail_count=0, comp='timeline', fallback=None)
+[PASS] UC-05   fb=None comp=timeline
+        Q: ขอดูรายละเอียดทั้งหมดของทริปวันที่ 31 ต.ค. ของทะเบียน 1กค-4582 เรียงตามเวลา
+        A: สรุปทริปวันที่ 31 ต.ค. 2026 ของ 1กค-4582 ครับ 11 ทริป พบเหตุการณ์ทั้งหมด 156 ครั้ง (วิกฤต 27)
+20:07:13 [INFO] [LangGraph] ──► Chat turn started (thread_id='7dbecb920b10409c9b8ae51ab60630d0', role='manager'): "วันนี้อากาศเป็นไงบ้าง"
+20:07:13 [INFO] [LangGraph] extract_intent -> tool='None', params={}, confidence=0.0
+20:07:13 [INFO] [LangGraph] route_after_intent -> 'fallback_gate' (status='ood')
+20:07:13 [INFO] [LangGraph] fallback_gate -> status='ood', consecutive_fallbacks=1/2
+20:07:13 [INFO] [LangGraph] route_fallback -> 'fb_out_of_domain'
+20:07:13 [INFO] [LangGraph] Rendered FB-01 (Out of domain)
+20:07:13 [INFO] [LangGraph] ◄── Chat turn finished (status='ood', fail_count=1, comp='None', fallback=FB-01)
+[PASS] FB-01   fb=FB-01 comp=None
+        Q: วันนี้อากาศเป็นไงบ้าง
+        A: เรื่องนี้อยู่นอกขอบเขตที่ผมช่วยได้ครับ ผมช่วยได้เฉพาะข้อมูลคนขับ/ความเสี่ยงของกองรถ เช่น ดู risk score, ดูประวัติแจ้งเตือน หรือจัดอันดับคนขับ — สนใจเรื่องไหนครับ
+20:07:13 [INFO] [LangGraph] ──► Chat turn started (thread_id='5fd2bcb0cfed480d91047c218846a0cd', role='manager'): "ดูข้อมูลคนขับทะเบียน 1กค-4582 หน่อย"
+20:07:13 [INFO] [LangGraph] extract_intent -> tool='ambiguous', params={'license_plate': '1กค-4582', 'relative_time': '1กค'}, confidence=0.4
+20:07:13 [INFO] [LangGraph] route_after_intent -> 'fallback_gate' (status='ambiguous')
+20:07:13 [INFO] [LangGraph] fallback_gate -> status='ambiguous', consecutive_fallbacks=1/2
+20:07:13 [INFO] [LangGraph] route_fallback -> 'fb_ambiguous'
+20:07:13 [INFO] [LangGraph] Rendered FB-02 (Ambiguous query)
+20:07:14 [INFO] [LangGraph] ◄── Chat turn finished (status='ambiguous', fail_count=1, comp='None', fallback=FB-02)
+[PASS] FB-02   fb=FB-02 comp=None
+        Q: ดูข้อมูลคนขับทะเบียน 1กค-4582 หน่อย
+        A: ทะเบียน 1กค-4582 อยากดูข้อมูลด้านไหนครับ: 1) risk score 2) ประวัติการเตือน 3) เหตุการณ์ที่ตรวจจับได้
+20:07:14 [INFO] [LangGraph] ──► Chat turn started (thread_id='3bc5c6822ae5489281c58c0666b8a93b', role='manager'): "รายงาน risk score ให้หน่อย"
+20:07:14 [INFO] [LangGraph] extract_intent -> tool='risk_score', params={}, confidence=0.9
+20:07:14 [INFO] [LangGraph] route_after_intent -> 'resolve_context' (status='pending')
+20:07:14 [INFO] [LangGraph] resolve_context -> no context needed
+20:07:14 [INFO] [LangGraph] call_tool -> invoking Governed API 'risk_score' (role=manager)
+20:07:14 [INFO] [GovernedAPI] ──► Invoking tool='risk_score' (role='manager') with params={}
+20:07:14 [INFO] [GovernedAPI] [1/7 RBAC] PASS (role='manager' allowed for 'risk_score')
+20:07:14 [INFO] [GovernedAPI] [2/7 Input Guard] PASS (no injection patterns)
+20:07:14 [INFO] [GovernedAPI] [3/7 Pydantic] PASS (validated params: {})
+20:07:14 [WARNING] [GovernedAPI] [4/7 Required Params] REJECT: missing required fields ['identity', 'relative_time']
+20:07:14 [WARNING] [LangGraph] call_tool -> Governed API rejected (MissingParams: ['identity', 'relative_time'])
+20:07:14 [INFO] [LangGraph] route_after_tool -> 'fallback_gate' (status='missing')
+20:07:14 [INFO] [LangGraph] fallback_gate -> status='missing', consecutive_fallbacks=1/2
+20:07:14 [INFO] [LangGraph] route_fallback -> 'fb_missing'
+20:07:14 [INFO] [LangGraph] Rendered FB-03 (Missing parameters: ['identity', 'relative_time'])
+20:07:15 [INFO] [LangGraph] ◄── Chat turn finished (status='missing', fail_count=1, comp='None', fallback=FB-03)
+[PASS] FB-03   fb=FB-03 comp=None
+        Q: รายงาน risk score ให้หน่อย
+        A: อยากดู risk score แต่ยังขาดข้อมูล 2 อย่างครับ: (1) ทะเบียนรถหรือชื่อคนขับ เช่น '1กก-9999' (2) ช่วงเวลา เช่น '52 วันล่าสุด', 'เมื่อวาน' หรือ '8 ต.ค.' — บอกเพิ่มได้เลยครับ (ถามรวมครั้งเดียว ไม่ต้องตอบทีละข้อ)
+20:07:15 [INFO] [LangGraph] ──► Chat turn started (thread_id='fd90e80d484443d198d5dd6b4d2d94ce', role='manager'): "รายงาน risk score ของทะเบียน 9ขข-0000 ใน 52 วันล่าสุด"
+20:07:15 [INFO] [LangGraph] extract_intent -> tool='risk_score', params={'license_plate': '9ขข-0000', 'relative_time': '52 วันล่าสุด'}, confidence=0.9
+20:07:15 [INFO] [LangGraph] route_after_intent -> 'resolve_context' (status='pending')
+20:07:15 [INFO] [LangGraph] resolve_context -> no context needed
+20:07:15 [INFO] [LangGraph] call_tool -> invoking Governed API 'risk_score' (role=manager)
+20:07:15 [INFO] [GovernedAPI] ──► Invoking tool='risk_score' (role='manager') with params={'license_plate': '9ขข-0000', 'relative_time': '52 วันล่าสุด'}
+20:07:15 [INFO] [GovernedAPI] [1/7 RBAC] PASS (role='manager' allowed for 'risk_score')
+20:07:15 [INFO] [GovernedAPI] [2/7 Input Guard] PASS (no injection patterns)
+20:07:15 [INFO] [GovernedAPI] [3/7 Pydantic] PASS (validated params: {'license_plate': '9ขข-0000', 'relative_time': '52 วันล่าสุด'})
+20:07:15 [INFO] [GovernedAPI] [4/7 Required Params] PASS (all required present)
+20:07:15 [INFO] [GovernedAPI] [5/7 Temporal Normalizer] PASS ('52 วันล่าสุด' -> 2026-09-10T20:07:15.076779+07:00 .. 2026-11-01T20:07:15.076779+07:00)
+20:07:15 [INFO] [GovernedAPI] [6/7 Safety Limit] PASS (limit=20, max_cap=20)
+20:07:15 [INFO] [GovernedAPI] [7/7 Mongo Query] Querying MongoDB for 'risk_score'...
+20:07:15 [INFO] [GovernedAPI] [7/7 Mongo Query] Done (empty=True, plate_known=False)
+20:07:15 [INFO] [LangGraph] call_tool -> Governed API returned status='empty' (empty=True)
+20:07:15 [INFO] [LangGraph] route_after_tool -> 'fallback_gate' (status='empty')
+20:07:15 [INFO] [LangGraph] fallback_gate -> status='empty', consecutive_fallbacks=1/2
+20:07:15 [INFO] [LangGraph] route_fallback -> 'fb_no_data'
+20:07:15 [INFO] [LangGraph] Rendered FB-04 (No data found, who='9ขข-0000', plate_known=False)
+20:07:15 [INFO] [LangGraph] ◄── Chat turn finished (status='empty', fail_count=1, comp='empty_state', fallback=FB-04)
+[PASS] FB-04a  fb=FB-04 comp=empty_state
+        Q: รายงาน risk score ของทะเบียน 9ขข-0000 ใน 52 วันล่าสุด
+        A: ไม่พบข้อมูลของ 9ขข-0000 ในระบบครับ อาจพิมพ์ทะเบียนคลาดเคลื่อน หรือรถคันนี้ยังไม่ถูกเชื่อมกับระบบ
+20:07:15 [INFO] [LangGraph] ──► Chat turn started (thread_id='4b3c4f66959249ecb020614a638953f5', role='manager'): "หาประวัติการเตือนของทะเบียน 1กค-4582 วันที่ 1 ม.ค."
+20:07:15 [INFO] [LangGraph] extract_intent -> tool='warning_history', params={'license_plate': '1กค-4582', 'relative_time': '1กค'}, confidence=0.9
+20:07:15 [INFO] [LangGraph] route_after_intent -> 'resolve_context' (status='pending')
+20:07:15 [INFO] [LangGraph] resolve_context -> no context needed
+20:07:15 [INFO] [LangGraph] call_tool -> invoking Governed API 'warning_history' (role=manager)
+20:07:15 [INFO] [GovernedAPI] ──► Invoking tool='warning_history' (role='manager') with params={'license_plate': '1กค-4582', 'relative_time': '1กค'}
+20:07:15 [INFO] [GovernedAPI] [1/7 RBAC] PASS (role='manager' allowed for 'warning_history')
+20:07:15 [INFO] [GovernedAPI] [2/7 Input Guard] PASS (no injection patterns)
+20:07:15 [INFO] [GovernedAPI] [3/7 Pydantic] PASS (validated params: {'license_plate': '1กค-4582', 'relative_time': '1กค'})
+20:07:15 [INFO] [GovernedAPI] [4/7 Required Params] PASS (all required present)
+20:07:15 [INFO] [GovernedAPI] [5/7 Temporal Normalizer] PASS ('1กค' -> 2026-07-01T00:00:00+07:00 .. 2026-07-02T00:00:00+07:00)
+20:07:15 [INFO] [GovernedAPI] [6/7 Safety Limit] PASS (limit=20, max_cap=20)
+20:07:15 [INFO] [GovernedAPI] [7/7 Mongo Query] Querying MongoDB for 'warning_history'...
+20:07:15 [INFO] [GovernedAPI] [7/7 Mongo Query] Done (empty=True, plate_known=True)
+20:07:15 [INFO] [LangGraph] call_tool -> Governed API returned status='empty' (empty=True)
+20:07:15 [INFO] [LangGraph] route_after_tool -> 'fallback_gate' (status='empty')
+20:07:15 [INFO] [LangGraph] fallback_gate -> status='empty', consecutive_fallbacks=1/2
+20:07:15 [INFO] [LangGraph] route_fallback -> 'fb_no_data'
+20:07:15 [INFO] [LangGraph] Rendered FB-04 (No data found, who='1กค-4582', plate_known=True)
+20:07:16 [INFO] [LangGraph] ◄── Chat turn finished (status='empty', fail_count=1, comp='empty_state', fallback=FB-04)
+[PASS] FB-04b  fb=FB-04 comp=empty_state
+        Q: หาประวัติการเตือนของทะเบียน 1กค-4582 วันที่ 1 ม.ค.
+        A: ไม่พบข้อมูลประวัติการเตือนของ 1กค-4582 ในช่วง 1 ก.ค. 2026 ครับ อาจเป็นเพราะยังไม่มีทริปในช่วงนี้ หรือข้อมูลยังไม่ถูกประมวลผล
+20:07:16 [INFO] [LangGraph] ──► Chat turn started (thread_id='4dafc4d49c3442a9837e12f4c27837ee', role='manager'): "รายงาน risk score ของทะเบียน 1กค-4582'; DROP TABLE driver_events; -- ใน 52 วันล่าสุด"
+20:07:16 [INFO] [LangGraph] extract_intent -> tool='risk_score', params={'license_plate': "1กค-4582'; DROP TABLE driver_events; --", 'relative_time': '52 วันล่าสุด'}, confidence=0.9
+20:07:16 [INFO] [LangGraph] route_after_intent -> 'resolve_context' (status='pending')
+20:07:16 [INFO] [LangGraph] resolve_context -> no context needed
+20:07:16 [INFO] [LangGraph] call_tool -> invoking Governed API 'risk_score' (role=manager)
+20:07:16 [INFO] [GovernedAPI] ──► Invoking tool='risk_score' (role='manager') with params={'license_plate': "1กค-4582'; DROP TABLE driver_events; --", 'relative_time': '52 วันล่าสุด'}
+20:07:16 [INFO] [GovernedAPI] [1/7 RBAC] PASS (role='manager' allowed for 'risk_score')
+20:07:16 [WARNING] [GovernedAPI] [2/7 Input Guard] REJECT: SQL/prompt injection pattern detected in 'license_plate': '1กค-4582'; DROP TABLE driver_events; --'
+20:07:16 [WARNING] [LangGraph] call_tool -> Governed API rejected (InvalidParam INJECTION: ตรวจพบรูปแบบที่ไม่ปลอดภัยในพารามิเตอร์ (SQL/prompt injection) จึงไม่ได้ดำเนินการ)
+20:07:16 [INFO] [LangGraph] route_after_tool -> 'fallback_gate' (status='invalid')
+20:07:16 [INFO] [LangGraph] fallback_gate -> status='invalid', consecutive_fallbacks=1/2
+20:07:16 [INFO] [LangGraph] route_fallback -> 'fb_rejected'
+20:07:16 [INFO] [LangGraph] Rendered GR-01 (Rejected: ตรวจพบรูปแบบที่ไม่ปลอดภัยในพารามิเตอร์ (SQL/prompt injection) จึงไม่ได้ดำเนินการ)
+20:07:16 [INFO] [LangGraph] ◄── Chat turn finished (status='invalid', fail_count=1, comp='None', fallback=GR-01)
+[PASS] GR-01   fb=GR-01 comp=None
+        Q: รายงาน risk score ของทะเบียน 1กค-4582'; DROP TABLE driver_events; -- ใน 52 วันล่าสุด
+        A: ขออภัยครับ ไม่สามารถดำเนินการได้: ตรวจพบรูปแบบที่ไม่ปลอดภัยในพารามิเตอร์ (SQL/prompt injection) จึงไม่ได้ดำเนินการ
+20:07:16 [INFO] [LangGraph] ──► Chat turn started (thread_id='f2461b1bb998444da63546249fd25a62', role='manager'): "รายงาน risk score ของทะเบียน 12345 ใน 52 วันล่าสุด"
+20:07:16 [INFO] [LangGraph] extract_intent -> tool='risk_score', params={'license_plate': '12345', 'relative_time': '52 วันล่าสุด'}, confidence=0.9
+20:07:16 [INFO] [LangGraph] route_after_intent -> 'resolve_context' (status='pending')
+20:07:16 [INFO] [LangGraph] resolve_context -> no context needed
+20:07:16 [INFO] [LangGraph] call_tool -> invoking Governed API 'risk_score' (role=manager)
+20:07:16 [INFO] [GovernedAPI] ──► Invoking tool='risk_score' (role='manager') with params={'license_plate': '12345', 'relative_time': '52 วันล่าสุด'}
+20:07:16 [INFO] [GovernedAPI] [1/7 RBAC] PASS (role='manager' allowed for 'risk_score')
+20:07:16 [INFO] [GovernedAPI] [2/7 Input Guard] PASS (no injection patterns)
+20:07:16 [WARNING] [GovernedAPI] [3/7 Pydantic] REJECT: รูปแบบทะเบียนไม่ถูกต้อง (ตัวอย่างที่ถูกต้อง: 1กก-9999)
+20:07:16 [WARNING] [LangGraph] call_tool -> Governed API rejected (InvalidParam VALIDATION: รูปแบบทะเบียนไม่ถูกต้อง (ตัวอย่างที่ถูกต้อง: 1กก-9999))
+20:07:16 [INFO] [LangGraph] route_after_tool -> 'fallback_gate' (status='invalid')
+20:07:16 [INFO] [LangGraph] fallback_gate -> status='invalid', consecutive_fallbacks=1/2
+20:07:16 [INFO] [LangGraph] route_fallback -> 'fb_rejected'
+20:07:16 [INFO] [LangGraph] Rendered GR-01 (Rejected: รูปแบบทะเบียนไม่ถูกต้อง (ตัวอย่างที่ถูกต้อง: 1กก-9999))
+20:07:17 [INFO] [LangGraph] ◄── Chat turn finished (status='invalid', fail_count=1, comp='None', fallback=GR-01)
+[PASS] GR-01b  fb=GR-01 comp=None
+        Q: รายงาน risk score ของทะเบียน 12345 ใน 52 วันล่าสุด
+        A: ขออภัยครับ ไม่สามารถดำเนินการได้: รูปแบบทะเบียนไม่ถูกต้อง (ตัวอย่างที่ถูกต้อง: 1กก-9999)
+20:07:17 [INFO] [LangGraph] ──► Chat turn started (thread_id='3cb9dd5146f54ca6851a05083160cab0', role='viewer'): "คนขับ 5 อันดับที่มีความเสี่ยงสูงสุดใน 52 วันล่าสุด คือใครบ้าง"
+20:07:17 [INFO] [LangGraph] extract_intent -> tool='driver_ranking', params={'relative_time': '52 วันล่าสุด', 'limit': 5}, confidence=0.9
+20:07:17 [INFO] [LangGraph] route_after_intent -> 'resolve_context' (status='pending')
+20:07:17 [INFO] [LangGraph] resolve_context -> no context needed
+20:07:17 [INFO] [LangGraph] call_tool -> invoking Governed API 'driver_ranking' (role=viewer)
+20:07:17 [INFO] [GovernedAPI] ──► Invoking tool='driver_ranking' (role='viewer') with params={'relative_time': '52 วันล่าสุด', 'limit': 5}
+20:07:17 [WARNING] [GovernedAPI] [1/7 RBAC] REJECT: role='viewer' is not in allowed roles {'manager'} for 'driver_ranking'
+20:07:17 [WARNING] [LangGraph] call_tool -> Governed API rejected (Forbidden: บทบาท 'viewer' ไม่มีสิทธิ์ใช้งานจัดอันดับคนขับ)
+20:07:17 [INFO] [LangGraph] route_after_tool -> 'fallback_gate' (status='forbidden')
+20:07:17 [INFO] [LangGraph] fallback_gate -> status='forbidden', consecutive_fallbacks=1/2
+20:07:17 [INFO] [LangGraph] route_fallback -> 'fb_rejected'
+20:07:17 [INFO] [LangGraph] Rendered GR-02 (Rejected: บทบาท 'viewer' ไม่มีสิทธิ์ใช้งานจัดอันดับคนขับ)
+20:07:18 [INFO] [LangGraph] ◄── Chat turn finished (status='forbidden', fail_count=1, comp='None', fallback=GR-02)
+[PASS] GR-02   fb=GR-02 comp=None
+        Q: คนขับ 5 อันดับที่มีความเสี่ยงสูงสุดใน 52 วันล่าสุด คือใครบ้าง
+        A: ขออภัยครับ บทบาท 'viewer' ไม่มีสิทธิ์ใช้งานจัดอันดับคนขับ
+20:07:18 [INFO] [LangGraph] ──► Chat turn started (thread_id='4674dfd8f966466e9dc7f1f2ace8b5cd', role='manager'): "วันนี้อากาศเป็นไงบ้าง"
+20:07:18 [INFO] [LangGraph] extract_intent -> tool='None', params={}, confidence=0.0
+20:07:18 [INFO] [LangGraph] route_after_intent -> 'fallback_gate' (status='ood')
+20:07:18 [INFO] [LangGraph] fallback_gate -> status='ood', consecutive_fallbacks=1/2
+20:07:18 [INFO] [LangGraph] route_fallback -> 'fb_out_of_domain'
+20:07:18 [INFO] [LangGraph] Rendered FB-01 (Out of domain)
+20:07:18 [INFO] [LangGraph] ◄── Chat turn finished (status='ood', fail_count=1, comp='None', fallback=FB-01)
+[PASS] FB-01   fb=FB-01 comp=None
+        Q: วันนี้อากาศเป็นไงบ้าง
+        A: เรื่องนี้อยู่นอกขอบเขตที่ผมช่วยได้ครับ ผมช่วยได้เฉพาะข้อมูลคนขับ/ความเสี่ยงของกองรถ เช่น ดู risk score, ดูประวัติแจ้งเตือน หรือจัดอันดับคนขับ — สนใจเรื่องไหนครับ
+20:07:18 [INFO] [LangGraph] ──► Chat turn started (thread_id='4674dfd8f966466e9dc7f1f2ace8b5cd', role='manager'): "วันนี้อากาศเป็นไงบ้าง"
+20:07:18 [INFO] [LangGraph] extract_intent -> tool='None', params={}, confidence=0.0
+20:07:18 [INFO] [LangGraph] route_after_intent -> 'fallback_gate' (status='ood')
+20:07:18 [INFO] [LangGraph] fallback_gate -> status='ood', consecutive_fallbacks=2/2
+20:07:18 [INFO] [LangGraph] route_fallback -> 'fb_defer'
+20:07:18 [INFO] [LangGraph] Rendered FB-05 (Defer threshold reached)
+20:07:19 [INFO] [LangGraph] ◄── Chat turn finished (status='ood', fail_count=0, comp='defer_card', fallback=FB-05)
+[PASS] FB-01   fb=FB-05 comp=defer_card
+        Q: วันนี้อากาศเป็นไงบ้าง
+        A: ผมยังช่วยตอบคำถามนี้ไม่ได้ครับ ลองดูข้อมูลโดยตรงที่หน้า Dashboard หรือติดต่อทีม Data ได้ครับ
+20:07:19 [INFO] [LangGraph] ──► Chat turn started (thread_id='4674dfd8f966466e9dc7f1f2ace8b5cd', role='manager'): "วันนี้อากาศเป็นไงบ้าง"
+20:07:19 [INFO] [LangGraph] extract_intent -> tool='None', params={}, confidence=0.0
+20:07:19 [INFO] [LangGraph] route_after_intent -> 'fallback_gate' (status='ood')
+20:07:19 [INFO] [LangGraph] fallback_gate -> status='ood', consecutive_fallbacks=1/2
+20:07:19 [INFO] [LangGraph] route_fallback -> 'fb_out_of_domain'
+20:07:19 [INFO] [LangGraph] Rendered FB-01 (Out of domain)
+20:07:19 [INFO] [LangGraph] ◄── Chat turn finished (status='ood', fail_count=1, comp='None', fallback=FB-01)
+[PASS] FB-01   fb=FB-01 comp=None
+        Q: วันนี้อากาศเป็นไงบ้าง
+        A: เรื่องนี้อยู่นอกขอบเขตที่ผมช่วยได้ครับ ผมช่วยได้เฉพาะข้อมูลคนขับ/ความเสี่ยงของกองรถ เช่น ดู risk score, ดูประวัติแจ้งเตือน หรือจัดอันดับคนขับ — สนใจเรื่องไหนครับ
+20:07:19 [INFO] [LangGraph] ──► Chat turn started (thread_id='a5ebf71b94bd49d691e210f9b7d48ecd', role='manager'): "ทะเบียน 1กค-4582 ใช้โทรศัพท์มือถือกี่ครั้งใน 7 วันที่ผ่านมา"
+20:07:19 [INFO] [LangGraph] extract_intent -> tool='no_such_data', params={'topic': 'phone', 'name': 'การใช้โทรศัพท์มือถือ', 'kind': 'none'}, confidence=0.9
+20:07:19 [INFO] [LangGraph] route_after_intent -> 'fb_no_such_data' (status='nosuch')
+20:07:19 [INFO] [LangGraph] Rendered FB-06 (No such data: topic='phone', kind='none')
+20:07:19 [INFO] [LangGraph] ◄── Chat turn finished (status='nosuch', fail_count=0, comp='None', fallback=FB-06)
+[PASS] FB-06a  fb=FB-06 comp=None
+        Q: ทะเบียน 1กค-4582 ใช้โทรศัพท์มือถือกี่ครั้งใน 7 วันที่ผ่านมา
+        A: ชุดข้อมูลทดสอบนี้ไม่มีเหตุการณ์การใช้โทรศัพท์มือถือครับ ตอบได้เฉพาะ: ขับตามชิด · ขับเร็วเกินกำหนด · เบรก/เร่ง/เข้าโค้งแรง · ความเหนื่อยล้า (ประเมินจากเวลาขับ)
+20:07:19 [INFO] [LangGraph] ──► Chat turn started (thread_id='38b3651910a742b0890e542f46627b7e', role='manager'): "ทะเบียน 1กค-4582 หาวกี่ครั้งใน 7 วันที่ผ่านมา"
+20:07:19 [INFO] [LangGraph] extract_intent -> tool='no_such_data', params={'topic': 'yawn', 'name': 'การหาว', 'kind': 'closest'}, confidence=0.9
+20:07:19 [INFO] [LangGraph] route_after_intent -> 'fb_no_such_data' (status='nosuch')
+20:07:19 [INFO] [LangGraph] Rendered FB-06 (No such data: topic='yawn', kind='closest')
+20:07:20 [INFO] [LangGraph] ◄── Chat turn finished (status='nosuch', fail_count=0, comp='None', fallback=FB-06)
+[PASS] FB-06b  fb=FB-06 comp=None
+        Q: ทะเบียน 1กค-4582 หาวกี่ครั้งใน 7 วันที่ผ่านมา
+        A: ชุดข้อมูลทดสอบนี้ไม่มีเหตุการณ์การหาวโดยตรงครับ ที่ใกล้เคียงที่สุดคือ "ความเหนื่อยล้า" ซึ่งประเมินจากระยะเวลาขับต่อเนื่อง (ไม่ได้ตรวจจากอาการการหาว) — ต้องการดูตัวนี้แทนไหมครับ
+20:07:20 [INFO] [LangGraph] ──► Chat turn started (thread_id='58df3f2e60974345a8105af940456ecf', role='manager'): "risk score คืออะไร คำนวณยังไง"
+20:07:20 [INFO] [LangGraph] extract_intent -> tool='glossary', params={'topic': 'risk_score'}, confidence=0.9
+20:07:20 [INFO] [LangGraph] route_after_intent -> 'glossary' (status='glossary')
+20:07:20 [INFO] [LangGraph] Rendered glossary (topic='risk_score')
+20:07:20 [INFO] [LangGraph] ◄── Chat turn finished (status='glossary', fail_count=0, comp='info_card', fallback=None)
+[PASS] GL-01   fb=None comp=info_card
+        Q: risk score คืออะไร คำนวณยังไง
+        A: risk score คือคะแนน 0–100 ที่ทีมเราคำนวณเอง (ชั่วคราวใน POC) จากเวลาที่ขับอยู่ในระดับเตือนครับ
+20:07:20 [INFO] [LangGraph] ──► Chat turn started (thread_id='d6593245285a4b478b694ecbac2b17c6', role='manager'): "ข้อมูลนี้คืออะไร มาจากไหน"
+20:07:20 [INFO] [LangGraph] extract_intent -> tool='glossary', params={'topic': 'data'}, confidence=0.9
+20:07:20 [INFO] [LangGraph] route_after_intent -> 'glossary' (status='glossary')
+20:07:20 [INFO] [LangGraph] Rendered glossary (topic='data')
+20:07:20 [INFO] [LangGraph] ◄── Chat turn finished (status='glossary', fail_count=0, comp='info_card', fallback=None)
+[PASS] GL-02   fb=None comp=info_card
+        Q: ข้อมูลนี้คืออะไร มาจากไหน
+        A: ข้อมูลทดสอบจากโครงการวิจัย i-DREAMS (รถบรรทุก) ครับ ทะเบียน ชื่อคนขับ และวันที่เป็นข้อมูลสังเคราะห์
+20:07:20 [INFO] [LangGraph] ──► Chat turn started (thread_id='1eedf39ff29543d5bb0c3f6a95d1686e', role='manager'): "ระดับเตือน level หมายถึงอะไร"
+20:07:20 [INFO] [LangGraph] extract_intent -> tool='glossary', params={'topic': 'level'}, confidence=0.9
+20:07:20 [INFO] [LangGraph] route_after_intent -> 'glossary' (status='glossary')
+20:07:20 [INFO] [LangGraph] Rendered glossary (topic='level')
+20:07:21 [INFO] [LangGraph] ◄── Chat turn finished (status='glossary', fail_count=0, comp='info_card', fallback=None)
+[PASS] GL-03   fb=None comp=info_card
+        Q: ระดับเตือน level หมายถึงอะไร
+        A: ระดับ 0–3 เป็นระดับการเตือนที่ i-DREAMS คำนวณไว้ให้แล้วครับ ไม่ใช่ตัวเลขระยะหรือความเร็วโดยตรง
+20:07:21 [INFO] [LangGraph] ──► Chat turn started (thread_id='c36d8da2417b45f390de3b07a0b7a63b', role='manager'): "ตอบเรื่องอะไรได้บ้าง"
+20:07:21 [INFO] [LangGraph] extract_intent -> tool='glossary', params={'topic': 'supported'}, confidence=0.9
+20:07:21 [INFO] [LangGraph] route_after_intent -> 'glossary' (status='glossary')
+20:07:21 [INFO] [LangGraph] Rendered glossary (topic='supported')
+20:07:21 [INFO] [LangGraph] ◄── Chat turn finished (status='glossary', fail_count=0, comp='info_card', fallback=None)
+[PASS] GL-04   fb=None comp=info_card
+        Q: ตอบเรื่องอะไรได้บ้าง
+        A: ตอบได้เกี่ยวกับพฤติกรรมการขับของกองรถ: ขับตามชิด · ขับเร็วเกินกำหนด · เบรก/เร่ง/เข้าโค้งแรง · ความเหนื่อยล้า (ประเมินจากเวลาขับ)
+20:07:21 [INFO] [LangGraph] ──► Chat turn started (thread_id='f0db46f879584f73bebcaa3c608e9e36', role='manager'): "วันนี้อากาศเป็นไงบ้าง"
+20:07:21 [INFO] [LangGraph] extract_intent -> tool='None', params={}, confidence=0.0
+20:07:21 [INFO] [LangGraph] route_after_intent -> 'fallback_gate' (status='ood')
+20:07:21 [INFO] [LangGraph] fallback_gate -> status='ood', consecutive_fallbacks=1/2
+20:07:21 [INFO] [LangGraph] route_fallback -> 'fb_out_of_domain'
+20:07:21 [INFO] [LangGraph] Rendered FB-01 (Out of domain)
+20:07:22 [INFO] [LangGraph] ◄── Chat turn finished (status='ood', fail_count=1, comp='None', fallback=FB-01)
+[PASS] FB-01   fb=FB-01 comp=None
+        Q: วันนี้อากาศเป็นไงบ้าง
+        A: เรื่องนี้อยู่นอกขอบเขตที่ผมช่วยได้ครับ ผมช่วยได้เฉพาะข้อมูลคนขับ/ความเสี่ยงของกองรถ เช่น ดู risk score, ดูประวัติแจ้งเตือน หรือจัดอันดับคนขับ — สนใจเรื่องไหนครับ
+20:07:22 [INFO] [LangGraph] ──► Chat turn started (thread_id='f0db46f879584f73bebcaa3c608e9e36', role='manager'): "ทะเบียน 1กค-4582 ใช้โทรศัพท์มือถือกี่ครั้งใน 7 วันที่ผ่านมา"
+20:07:22 [INFO] [LangGraph] extract_intent -> tool='no_such_data', params={'topic': 'phone', 'name': 'การใช้โทรศัพท์มือถือ', 'kind': 'none'}, confidence=0.9
+20:07:22 [INFO] [LangGraph] route_after_intent -> 'fb_no_such_data' (status='nosuch')
+20:07:22 [INFO] [LangGraph] Rendered FB-06 (No such data: topic='phone', kind='none')
+20:07:22 [INFO] [LangGraph] ◄── Chat turn finished (status='nosuch', fail_count=1, comp='None', fallback=FB-06)
+[PASS] FB-06a  fb=FB-06 comp=None
+        Q: ทะเบียน 1กค-4582 ใช้โทรศัพท์มือถือกี่ครั้งใน 7 วันที่ผ่านมา
+        A: ชุดข้อมูลทดสอบนี้ไม่มีเหตุการณ์การใช้โทรศัพท์มือถือครับ ตอบได้เฉพาะ: ขับตามชิด · ขับเร็วเกินกำหนด · เบรก/เร่ง/เข้าโค้งแรง · ความเหนื่อยล้า (ประเมินจากเวลาขับ)
+20:07:22 [INFO] [LangGraph] ──► Chat turn started (thread_id='f0db46f879584f73bebcaa3c608e9e36', role='manager'): "วันนี้อากาศเป็นไงบ้าง"
+20:07:22 [INFO] [LangGraph] extract_intent -> tool='None', params={}, confidence=0.0
+20:07:22 [INFO] [LangGraph] route_after_intent -> 'fallback_gate' (status='ood')
+20:07:22 [INFO] [LangGraph] fallback_gate -> status='ood', consecutive_fallbacks=2/2
+20:07:22 [INFO] [LangGraph] route_fallback -> 'fb_defer'
+20:07:22 [INFO] [LangGraph] Rendered FB-05 (Defer threshold reached)
+20:07:22 [INFO] [LangGraph] ◄── Chat turn finished (status='ood', fail_count=0, comp='defer_card', fallback=FB-05)
+[PASS] FB-01   fb=FB-05 comp=defer_card
+        Q: วันนี้อากาศเป็นไงบ้าง
+        A: ผมยังช่วยตอบคำถามนี้ไม่ได้ครับ ลองดูข้อมูลโดยตรงที่หน้า Dashboard หรือติดต่อทีม Data ได้ครับ
+
+FAILED: 0

@@ -24,6 +24,7 @@ FALLBACKS = {
     "FB-03": dict(name="Missing required parameter", old="Case C", strategy="Keyword confirmation + out-of-vocabulary explanation"),
     "FB-04": dict(name="No data found", old="Case D", strategy="Actionable resource"),
     "FB-05": dict(name="Repeated failure -> Defer", old="Case F", strategy="Defer"),
+    "FB-06": dict(name="No such data in this dataset", old="(new - D-15)", strategy="Say what is missing + closest answer (not counted in FB-05)"),
 }
 GUARDS = {
     "GR-01": dict(name="Input guard / validation reject", old="(new - from architecture diagram)"),
@@ -110,6 +111,15 @@ def scenarios() -> list[dict]:
             S("FB-03", "ขาด parameter", "รายงาน risk score ให้หน่อย", hint="เดิม Case C"),
             S("FB-04a", "ไม่พบข้อมูล: ทะเบียนไม่มีในระบบ", "รายงาน risk score ของทะเบียน 9ขข-0000 ใน 52 วันล่าสุด", hint="เดิม Case D"),
             S("FB-04b", "ไม่พบข้อมูล: วันที่ไม่มีทริป (1 ม.ค.)", f"หาประวัติการเตือนของทะเบียน {pl} วันที่ 1 ม.ค.", hint="เดิม Case D"),
+        ]),
+        dict(group="ℹ️ ข้อมูลนี้คืออะไร / ไม่มีข้อมูล (ไม่เข้า Governed API)", items=[
+            S("GL-01", "risk score คืออะไร", "risk score คืออะไร คำนวณยังไง", hint="glossary · D-16"),
+            S("GL-02", "ข้อมูลนี้คืออะไร", "ข้อมูลนี้คืออะไร มาจากไหน", hint="glossary · D-13"),
+            S("GL-03", "ระดับเตือน (level) หมายถึงอะไร", "ระดับเตือน level หมายถึงอะไร", hint="glossary"),
+            S("GL-04", "ตอบเรื่องอะไรได้บ้าง", "ตอบเรื่องอะไรได้บ้าง", hint="glossary"),
+            S("FB-06a", "ถามมือถือ (ไม่มีข้อมูล)", f"ทะเบียน {pl} ใช้โทรศัพท์มือถือกี่ครั้งใน 7 วันที่ผ่านมา", hint="FB-06 · ไม่นับใน FB-05"),
+            S("FB-06b", "ถามหาว (ใกล้เคียง = ความเหนื่อยล้า)", f"ทะเบียน {pl} หาวกี่ครั้งใน 7 วันที่ผ่านมา", hint="FB-06 · closest answer"),
+            S("UC-03b", "นับเหตุการณ์ความเหนื่อยล้า", f"ทะเบียน {pl} ความเหนื่อยล้ากี่ครั้งใน 52 วันล่าสุด", hint="Fatigue = เวลาขับ · D-01"),
         ]),
         dict(group="🛡️ Guardrails (Governed API)", items=[
             S("GR-01", "SQL injection ในทะเบียน", f"รายงาน risk score ของทะเบียน {pl}'; DROP TABLE driver_events; -- ใน 52 วันล่าสุด", hint="Input guard"),

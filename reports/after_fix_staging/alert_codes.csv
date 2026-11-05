@@ -1,0 +1,22 @@
+alert_code,alert_no,event_type,level,severity,name_th,name_en,source
+HEADWAY_L1,A0101,HEADWAY,1,LOW,ขับตามชิด (เตือน),Tailgating (headway) - level 1,iDreams map
+HEADWAY_L2,A0102,HEADWAY,2,MEDIUM,ขับตามชิด (อันตราย),Tailgating (headway) - level 2,iDreams map
+HEADWAY_L3,A0103,HEADWAY,3,HIGH,ขับตามชิด (วิกฤต),Tailgating (headway) - level 3,iDreams map
+OVERTAKING_L1,A0201,OVERTAKING,1,LOW,แซงผิดกฎ (เตือน),Illegal overtaking - level 1,iDreams map
+OVERTAKING_L2,A0202,OVERTAKING,2,MEDIUM,แซงผิดกฎ (อันตราย),Illegal overtaking - level 2,iDreams map
+OVERTAKING_L3,A0203,OVERTAKING,3,HIGH,แซงผิดกฎ (วิกฤต),Illegal overtaking - level 3,iDreams map
+SPEEDING_L1,A0301,SPEEDING,1,LOW,ขับเร็วเกินกำหนด (เตือน),Speeding - level 1,iDreams map
+SPEEDING_L2,A0302,SPEEDING,2,MEDIUM,ขับเร็วเกินกำหนด (อันตราย),Speeding - level 2,iDreams map
+SPEEDING_L3,A0303,SPEEDING,3,HIGH,ขับเร็วเกินกำหนด (วิกฤต),Speeding - level 3,iDreams map
+FATIGUE_L1,A0401,FATIGUE,1,LOW,ความเหนื่อยล้า (เตือน),Fatigue (driving-duration based) - level 1,iDreams map
+FATIGUE_L2,A0402,FATIGUE,2,MEDIUM,ความเหนื่อยล้า (อันตราย),Fatigue (driving-duration based) - level 2,iDreams map
+FATIGUE_L3,A0403,FATIGUE,3,HIGH,ความเหนื่อยล้า (วิกฤต),Fatigue (driving-duration based) - level 3,iDreams map
+HARSH_ACCEL_L1,A0501,HARSH_ACCEL,1,LOW,เร่งกระชาก (เตือน),Harsh acceleration - level 1,Driving events (DEM)
+HARSH_ACCEL_L2,A0502,HARSH_ACCEL,2,MEDIUM,เร่งกระชาก (อันตราย),Harsh acceleration - level 2,Driving events (DEM)
+HARSH_ACCEL_L3,A0503,HARSH_ACCEL,3,HIGH,เร่งกระชาก (วิกฤต),Harsh acceleration - level 3,Driving events (DEM)
+HARSH_BRAKE_L1,A0601,HARSH_BRAKE,1,LOW,เบรกกะทันหัน (เตือน),Harsh braking - level 1,Driving events (DEM)
+HARSH_BRAKE_L2,A0602,HARSH_BRAKE,2,MEDIUM,เบรกกะทันหัน (อันตราย),Harsh braking - level 2,Driving events (DEM)
+HARSH_BRAKE_L3,A0603,HARSH_BRAKE,3,HIGH,เบรกกะทันหัน (วิกฤต),Harsh braking - level 3,Driving events (DEM)
+HARSH_CORNER_L1,A0701,HARSH_CORNER,1,LOW,เข้าโค้งแรง (เตือน),Harsh cornering - level 1,Driving events (DEM)
+HARSH_CORNER_L2,A0702,HARSH_CORNER,2,MEDIUM,เข้าโค้งแรง (อันตราย),Harsh cornering - level 2,Driving events (DEM)
+HARSH_CORNER_L3,A0703,HARSH_CORNER,3,HIGH,เข้าโค้งแรง (วิกฤต),Harsh cornering - level 3,Driving events (DEM)

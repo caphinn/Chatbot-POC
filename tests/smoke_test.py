@@ -51,5 +51,16 @@ t = T()
 run(t, "FB-01", "FB-01")
 run(t, "FB-01", "FB-05")               # 2nd consecutive fallback -> defer
 run(t, "FB-01", "FB-01")               # counter reset
+# ---- WP2-WP4: FB-06, glossary, Fatigue wording ----
+run(T(), "FB-06a", "FB-06")            # phone: no such data
+run(T(), "FB-06b", "FB-06")            # yawn: closest answer (Fatigue)
+run(T(), "GL-01", None, "info_card")   # glossary: risk score
+run(T(), "GL-02", None, "info_card")
+run(T(), "GL-03", None, "info_card")
+run(T(), "GL-04", None, "info_card")
+t = T()
+run(t, "FB-01", "FB-01")
+run(t, "FB-06a", "FB-06")              # FB-06 must NOT count towards FB-05
+run(t, "FB-01", "FB-05")               # 2nd real fallback -> defer
 print("\nFAILED:", fails)
 sys.exit(1 if fails else 0)

@@ -1,6 +1,6 @@
 # Driver Monitoring Assistant (i-Dreams Chatbot POC) 🚛
 
-Proof of Concept (POC) ระบบ **AI Chatbot สำหรับติดตามและวิเคราะห์พฤติกรรมความเสี่ยงของคนขับรถบรรทุก (Driver Behavior & Risk Monitoring)** โดยเชื่อมต่อกับข้อมูลจริงจาก i-Dreams และทำงานภายใต้สถาปัตยกรรม **Governed API + Dual Database (PostgreSQL + MongoDB) + LangGraph Flow**.
+Proof of Concept (POC) ระบบ **AI Chatbot สำหรับติดตามและวิเคราะห์พฤติกรรมความเสี่ยงของคนขับรถบรรทุก (Driver Behavior & Risk Monitoring)** โดยใช้ข้อมูลตัวอย่างจาก i-Dreams (mock data ที่ทีมแปลงเพิ่ม ไม่ใช่ข้อมูลจริงของระบบ) และทำงานภายใต้สถาปัตยกรรม **Governed API + Dual Database (PostgreSQL + MongoDB) + LangGraph Flow**.
 
 ---
 
@@ -95,6 +95,9 @@ python -m uvicorn app.main:app --reload --port 8000
 - **FB-03 (Missing Params)**: แจ้งเตือนพารามิเตอร์ที่ขาดไปในครั้งเดียว (เช่น ทะเบียนรถ หรือ ช่วงเวลา)
 - **FB-04 (No Data Found)**: แจ้งชัดเจนระหว่างกรณี *"ไม่พบทะเบียนในระบบ"* กับ *"ไม่มีทริปในช่วงเวลานี้"* พร้อมแนะนำปุ่มขยายช่วงเวลา
 - **FB-05 (Repeated Failure Defer)**: เมื่อผู้ใช้พบข้อผิดพลาดติดต่อกัน 2 ครั้ง ระบบจะ Defer ส่งต่อไปยังแดชบอร์ดหรือผู้ดูแลระบบทันที
+- **FB-06 (No such data)**: ถามเรื่องที่ชุดข้อมูลไม่มี (มือถือ บุหรี่ ละสายตา เตือนชนด้านหน้า หัวใจ แซง) → บอกตรงๆ + ตอบแบบใกล้เคียงสำหรับหาว/หลับตา (ความเหนื่อยล้า ซึ่งประเมินจากเวลาขับ) ไม่นับใน FB-05
+- **Glossary**: ถาม "risk score คืออะไร / ข้อมูลนี้คืออะไร / level หมายถึงอะไร / ตอบเรื่องอะไรได้บ้าง" → ตอบจากข้อความคงที่ (`app/knowledge.py`) ไม่เข้า Governed API
+- ทดสอบโดยไม่ต้องมีฐานข้อมูล: `python tests/offline_test.py`
 - **GR-01 (Input Guard)**: สกัดกั้น SQL/Mongo Injection หรือรูปแบบ Prompt Injection ก่อนส่งไปยัง Query
 - **GR-02 (RBAC Guard)**: ป้องกันไม่ให้ Role `viewer` เข้าถึงข้อมูลภาพรวมหรือจัดอันดับคนขับ (เฉพาะ `manager`)
 

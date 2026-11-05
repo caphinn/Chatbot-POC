@@ -1,6 +1,7 @@
 # เอกสารออกแบบ POC — Chatbot คนขับ บนข้อมูล i-Dreams (ตัวอย่าง)
 
 > โฟลเดอร์: `work-space/chatbot-with-idream` · Use case ต้นทาง: `work-space/AI-chatbot-Langgraph/ChatBot use-case.md` · ข้อมูลต้นทาง: `data-sample/i-Dreams/`
+> ปรับปรุงล่าสุด: 5 พ.ย. 2026 (หลังแก้ WP1–WP4)
 > สถานะ: **POC** — LLM เป็น mock, UI เป็นแบบกดเลือกคำถาม (ไม่มีช่องพิมพ์), แต่ใช้ **2 Databases จริง (PostgreSQL สำหรับ Chat Session/Checkpoints + MongoDB สำหรับ Fleet Data) + LangGraph จริง + Governed API จริง**
 
 ---
@@ -14,11 +15,26 @@
 | ทำใน POC นี้ | ยังไม่ทำ |
 |---|---|
 | 5 use case ข้อมูล (UC-01…UC-05) ผ่าน MongoDB Aggregations | Dashboard Guide (เดิม REQ-01), Calculation Tool (REQ-05), Generate Chart (REQ-06), Safety Report (REQ-08) |
-| 5 fallback (FB-01…FB-05) | Reward/Tier (REQ-11) — ไม่มีในข้อมูล |
+| 6 fallback (FB-01…FB-06) + glossary | Reward/Tier (REQ-11) — ไม่มีในข้อมูล |
 | Governed API: RBAC, input guard, Pydantic, temporal normalizer, safety limit | ระบบ login จริง (role เป็น dropdown) |
 | 2 Databases Setup (Postgres 16 + MongoDB 7.0 via Docker Compose) | Single-sign-on (SSO) |
 | Mock LLM (rule-based ซ่อนหลัง interface) | LLM จริง / API key |
 | หน้าเว็บหน้าเดียว **ไม่มีช่องพิมพ์** — กดปุ่มเลือกคำถาม | ช่องพิมพ์อิสระ, Next.js (ตกลงแล้วว่าไม่ต้องทำ ใช้ปุ่มต่อไป) |
+
+### 1.1 ข้อมูลสังเคราะห์/ที่ทีมสร้างเอง (ต้องบอกชัดตอน demo และในรายงาน)
+
+i-DREAMS เป็น **mock data เพื่อแสดงระบบ** (ยังไม่ได้ทดสอบกับระบบรุ่นพี่/G7 จริง) สิ่งต่อไปนี้ **ไม่ได้มาจาก i-DREAMS**:
+
+| รายการ | ที่มา |
+|---|---|
+| ทะเบียนรถ / ชื่อคนขับ | `mapping_vehicles.csv`, `mapping_drivers.csv` (ข้อมูลดิบมีแค่ UUID) |
+| วันที่ | re-base เวลาให้ถามเช่น "52 วันล่าสุด" ได้ (หัวข้อ 6); `source_trip_start` เก็บเวลาเดิมไว้ |
+| `risk_score` 0–100 และ `risk_level` | สูตรที่ทีมกำหนดเอง ชั่วคราว (หัวข้อ 8) |
+| Alert code (`A0101`–`A0703`) | ตั้งเอง ไม่ใช่ code ของระบบจริง (หัวข้อ 7) |
+| Episode ของ event | รวมหน้าต่างที่ห่าง ≤ 90 วินาทีเป็น 1 ครั้ง (หัวข้อ 4.4) |
+| "ความเหนื่อยล้า" (Fatigue) | ประเมินจากเวลา/ระยะที่ขับ ไม่ได้ตรวจจากอาการ (หัวข้อ 4.2) |
+
+บอทและ UI แจ้งเรื่องนี้ให้ผู้ใช้แล้ว (แถบเตือนบนหน้าเว็บ + glossary GL-02)
 
 ---
 
@@ -49,8 +65,20 @@
 | **FB-03** | ขาด parameter                 | Case C      | Keyword confirmation + out-of-vocabulary explanation | Governed API แจ้งว่าขาด `identity` และ/หรือ `relative_time` → บอกที่ขาด **ทั้งหมดในข้อความเดียว**                                            |
 | **FB-04** | ไม่พบข้อมูล                   | Case D      | Actionable resource                                  | เรียก tool สำเร็จแต่ได้ 0 แถว → บอกเหตุผล + ปุ่ม "ขยายเป็น 52 วันล่าสุด" (เหตุผลต่างกันระหว่าง *ไม่รู้จักทะเบียน* กับ *ไม่มีทริปในช่วงนั้น*) |
 | **FB-05** | ล้มเหลวซ้ำ → Defer            | Case F      | Defer                                                | fallback ติดกันถึง `FALLBACK_DEFER_THRESHOLD = 2` ครั้ง → ลิงก์ไป Dashboard + ติดต่อทีม Data แล้วรีเซ็ตตัวนับ                                |
+| **FB-06** | ไม่มีข้อมูลประเภทนี้ในชุดข้อมูล | (ใหม่ · D-15) | บอกว่าไม่มี + ตอบแบบใกล้เคียง (หาว/หลับตา → ความเหนื่อยล้า ซึ่งประเมินจากเวลาขับ) | ถามมือถือ/บุหรี่/ละสายตา/เตือนชนด้านหน้า/หัวใจ/แซง → ไม่เรียก Governed API และ **ไม่นับในตัวนับ FB-05** |
 
 (เอกสารเดิมไม่มี "Case E" id ใหม่จึงเป็น 01–05 ต่อเนื่อง)
+
+### 2.2.1 Glossary (ตอบจากความรู้ในบอท ไม่เรียก Governed API และไม่นับใน `fail_count`)
+
+| id | คำถามตัวอย่าง | เนื้อหา |
+|---|---|---|
+| **GL-01** | risk score คืออะไร | สูตรและความหมายของคะแนน (หัวข้อ 8) |
+| **GL-02** | ข้อมูลนี้คืออะไร มาจากไหน | แหล่งข้อมูล i-DREAMS และส่วนที่เป็นข้อมูลสังเคราะห์ (หัวข้อ 1.1) |
+| **GL-03** | ระดับเตือน (level) หมายถึงอะไร | level 1–3 ของแต่ละประเภท |
+| **GL-04** | ตอบเรื่องอะไรได้บ้าง | รายการ use case ที่บอทรองรับ |
+
+โค้ดอยู่ที่ `app/knowledge.py`, ปุ่มตัวอย่างอยู่ใน `app/scenarios.py`
 
 ### 2.3 id ใหม่เพิ่มเติม: Guardrail (ไม่มีใน index เดิม — มาจากแผนภาพสถาปัตยกรรม)
 
@@ -85,12 +113,11 @@
         ▼ ok                                                    MongoDB (idream_fleet: 27018)
    synthesize ──► LLM black box → ข้อความไทยสั้น ๆ + UI component
    fallback_gate ─► fb_defer | fb_out_of_domain | fb_ambiguous | fb_missing | fb_no_data | fb_rejected
+   extract_intent ─► glossary (อธิบายข้อมูล/risk score/level · ไม่เข้า Governed API) | fb_no_such_data (FB-06 · ไม่นับใน fail_count)
 ```
 
 * **PostgreSQL (Session & History Store)**: เก็บ checkpoint state ในระดับ thread ID ผ่านตาราง `checkpoints`, `checkpoint_blobs`, `checkpoint_writes` จัดการตัวแปร `fail_count` (สำหรับ FB-05) และ `last_ranking` + `last_time` เพื่อให้ถามต่อว่า "อันดับ 1 มีปัญหาอะไรบ้าง" หลัง UC-04 ได้
 * **MongoDB (Fleet Operational Store)**: เก็บข้อมูลรถ ทริป และเหตุการณ์ย่อยใน Collections: `driver_trip_histories`, `driver_events`, และ `alert_codes` รองรับ aggregation การวิเคราะห์พฤติกรรมคนขับ
-* **LLM black box**: `app/llm.py` กำหนด interface `LLMClient` (`extract_intent`, `synthesize`) โดย `MockLLM` ใช้ keyword/regex ถ้าจะใช้โมเดลจริง ให้เขียน 2 method นี้แล้วคืนค่าจาก `get_llm()` ส่วนอื่นไม่ต้องแก้
-* **Trace panel**: ทุกคำตอบมีส่วนพับได้ แสดง node ของ LangGraph, JSON ของ tool call, ขั้นตอนใน Governed API และ parameter ที่ normalize แล้ว
 * **LLM black box**: `app/llm.py` กำหนด interface `LLMClient` (`extract_intent`, `synthesize`) โดย `MockLLM` ใช้ keyword/regex ถ้าจะใช้โมเดลจริง ให้เขียน 2 method นี้แล้วคืนค่าจาก `get_llm()` ส่วนอื่นไม่ต้องแก้
 * **Trace panel**: ทุกคำตอบมีส่วนพับได้ แสดง node ของ LangGraph, JSON ของ tool call, ขั้นตอนใน Governed API และ parameter ที่ normalize แล้ว
 
@@ -102,19 +129,20 @@
 
 * `i-Dream-Sample_dataset.csv` — **52,770 แถว × 85 คอลัมน์** 1 แถว = **หน้าต่าง 60 วินาที** ของทริป
 * 652 ทริป · 10 คนขับ · 8 คัน (ทั้งหมดเป็น `Truck`) · **52 วันที่มีข้อมูล** อยู่ในช่วง 2021-09-20 ถึง 2022-05-17 คนขับแต่ละคนใช้รถคันเดียว ส่วนรถ 2 คันมีคนขับ 2 คน
-* มีแต่ UUID นิรนาม **ไม่มี** ทะเบียน, ชื่อคนขับ, พิกัด lat/lon, alert code หรือ driver profile → จึงไม่มีตาราง `driver_profiles` ข้อมูลตัวตนถูกใส่ไว้ในสองตารางข้างล่างเลย (ตามที่คุยกัน: เหมือนมี DB driver-trip เดียว)
-* คอลัมน์หลัก: iDreams maps `Headway / Overtaking / Speeding / Fatigue` × `level_0..3` (`*_sum` = **จำนวนวินาที** ที่อยู่ใน level นั้นในหน้าต่าง; level 0 ปกติ, 1 เตือน, 2 อันตราย, 3 เสี่ยงอุบัติเหตุที่หลีกเลี่ยงได้) · harsh events `DEM_evt_{ha,hb,hc}_lvl_{L,M,H}_sum` (= **จำนวนครั้ง**) · `ME_Car_speed_mean`, `GPS_distances_sum` ฯลฯ
+* มีแต่ UUID นิรนาม **ไม่มี** ทะเบียน, ชื่อคนขับ, พิกัด lat/lon, alert code หรือ driver profile → จึงไม่มีตาราง `driver_profiles` ข้อมูลตัวตนถูกใส่ไว้ในสอง collection ข้างล่างเลย (ตามที่คุยกัน: เหมือนมี DB driver-trip เดียว)
+* คอลัมน์หลัก: iDreams maps `Headway / Overtaking / Speeding / Fatigue` (Fatigue วัดจากเวลา/ระยะที่ขับ ไม่ใช่อาการง่วง) × `level_0..3` (`*_sum` = **จำนวนวินาที** ที่อยู่ใน level นั้นในหน้าต่าง; level 0 ปกติ, 1 เตือน, 2 อันตราย, 3 เสี่ยงอุบัติเหตุที่หลีกเลี่ยงได้) · harsh events `DEM_evt_{ha,hb,hc}_lvl_{L,M,H}_sum` (= **จำนวนครั้ง**) · `ME_Car_speed_mean`, `GPS_distances_sum` ฯลฯ
 
 ### 4.2 ข้อสังเกตคุณภาพข้อมูลที่พบระหว่างทำ
 
 | สิ่งที่พบ                                                                                                             | วิธีจัดการ                                            |
 | --------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
-| `Drowsiness`, `Distraction_Map_mean` มีใน *Data Description.docx* แต่ **ไม่มีใน CSV**                                 | ไม่ใช้ ใช้ `iDreams_Fatigue_Map` แทนสำหรับความง่วง    |
+| `Drowsiness`, `Distraction_Map_mean` มีใน *Data Description.docx* แต่ **ไม่มีใน CSV**                                 | ไม่ใช้ ใช้ `iDreams_Fatigue_Map` เป็น "ความเหนื่อยล้า (Fatigue)" ซึ่งวัดจากเวลา/ระยะที่ขับ (อาจารย์ยืนยัน: fatigue = fatigue) ไม่ได้ตรวจจากอาการ ต้องบอกผู้ใช้ทุกครั้งที่แสดง |
 | ชื่อคอลัมน์ harsh event สลับกัน (`DEM_evt_hc_lvl_H_mean` อยู่ในบล็อกเบรก, `DEM_evt_hb_lvl_H_mean` อยู่ในบล็อกโค้ง)    | ใช้เฉพาะคอลัมน์ `*_sum` ซึ่งชื่อสอดคล้องกัน           |
-| `GPS_distances_sum` / `GPS_spd_mean` ว่างราว 15% — `distance_km` รวมเฉพาะหน้าต่างที่มีค่า (เป็น NULL ถ้าว่างทั้งทริป) | ระยะทางเป็นค่าต่ำสุด (lower bound)                    |
+| `GPS_distances_sum` / `GPS_spd_mean` ว่างราว 15% — `distance_km` รวมเฉพาะหน้าต่างที่มีค่า (เป็น NULL ถ้าว่างทั้งทริป) | ระยะทางเป็นค่าต่ำสุด (lower bound) และตัดนาทีที่ `GPS_distances_sum` > 3,000 ม. ออก (ค่าผิดปกติ) |
 | Headway มี `level_-1` เพิ่ม (ไม่มีรถคันหน้า)                                                                          | ไม่นับเป็นความเสี่ยง                                  |
 | มีคอลัมน์คั่น `check`/`Check` 2 คอลัมน์                                                                               | ตัดทิ้ง                                               |
 | ข้อมูลหนาแน่นมาก (ราว 35% ของวินาทีอยู่ใน speeding level ≥ 1)                                                         | ปรับ scale ของ risk score ให้เข้ากับข้อมูล (หัวข้อ 8) |
+| Overtaking ใน sample มีแต่ level 1 ซึ่งไม่นับเป็น event (D-22/D-23) | ผล: ไม่มี overtaking event เลย ถามเรื่อง "แซง" จะได้ FB-04 (ยังต้องตัดสินว่าจะซ่อนหมวดนี้จากบอทไหม) |
 
 ### 4.3 ไฟล์ที่สร้าง (`data/generated/` โดย `scripts/generate_data.py`)
 
@@ -123,18 +151,20 @@
 | `i-Dream-Sample_dataset.shifted.csv`          | 52,770   | โครงสร้าง/คอลัมน์เหมือน sample ทุกอย่าง **เปลี่ยนเฉพาะ** `trip_start_`, `tirp_start_time`, `trip_end_` เป็นเวลาที่ re-base แล้ว |
 | `mapping_vehicles.csv`, `mapping_drivers.csv` | 8 / 10   | ตาราง map ID → ตัวตนปลอม (หัวข้อ 5)                                                                                             |
 | `driver_trip_histories.csv`                   | 652      | 1 แถวต่อ 1 ทริป                                                                                                                 |
-| `driver_events.csv`                           | 119,397  | 1 แถวต่อ (หน้าต่าง 60 วินาที × ประเภท event) ที่ level ≥ 1                                                                      |
-| `alert_codes.csv`                             | 21       | พจนานุกรม alert code (หัวข้อ 7)                                                                                                 |
+| `driver_events.csv`                           | 94,066   | 1 แถวต่อ (หน้าต่าง 60 วินาที × ประเภท event) ที่เป็น event — level ≥ 1 ยกเว้น level 1 ของ Headway/Overtaking/Speeding ที่ถือว่าปกติ |
+| `alert_codes.csv`                             | 21       | พจนานุกรม alert code ครบ 21 รหัส (รวม level 1 ของสามประเภทข้างบนที่ไม่เกิดเป็น event) (หัวข้อ 7) |
+| `daily_timeseries_stats.csv`                  | –        | สถิติรายวัน (ดู `docs/DAILY_TIMESERIES_STATS.md`) |
 | `risk_config.json`                            | –        | ค่าคงที่ที่ใช้คำนวณคะแนน (แอปอ่านไฟล์นี้ ทำให้ DB กับแอปใช้สูตรตรงกันเสมอ)                                                      |
 
-### 4.4 ตารางใน Postgres (`db/schema.sql`)
+### 4.4 Collections ใน MongoDB (`scripts/seed_mongo.py`, DB `idream_fleet`)
 
-* **`driver_trip_histories`** — `trip_id` (PK), `driver_id`, `driver_name`, `vehicle_no`, `license_plate`, `trip_start/end` (timestamptz, UTC), `source_trip_start` (เวลาเดิมใน sample), `duration_s`, `distance_km`, `avg_speed_kmh`, วินาทีที่อยู่ในแต่ละ level ของ iDreams map (`speeding_l1_s` …), จำนวน harsh ต่อประเภท/level (`harsh_brake_l2` …), `penalty_points`, `risk_score`, `risk_level`
-* **`driver_events`** — `event_id` (PK), `trip_id` (FK), `driver_*`, `license_plate`, `occurred_at`, `alert_code` (FK), `event_type`, `level`, `severity`, `occurrences`, `duration_s`, `speed_kmh`
-* **`alert_codes`** — พจนานุกรม (ชื่อไทย/อังกฤษ, severity, `alert_no`)
+* **`driver_trip_histories`** — `trip_id` (unique), `driver_id`, `driver_name`, `vehicle_no`, `license_plate`, `vehicle_class`, `trip_start/end` (UTC), `source_trip_start` (เวลาเดิมใน sample), `duration_s`, `windows`, `distance_km`, `avg_speed_kmh`, วินาทีที่อยู่ในแต่ละ level ของ iDreams map (`speeding_l1_s` …), จำนวนวินาทีของ harsh ต่อประเภท/level (`harsh_brake_l2` …), `penalty_points`, `risk_score`, `risk_level` · index: `trip_id`, (`license_plate`,`trip_start`), (`driver_name`,`trip_start`), `trip_start`
+* **`driver_events`** — `event_id`, `trip_id`, `driver_*`, `license_plate`, `occurred_at`, `alert_code`, `event_type`, `level`, `severity`, `occurrences`, `duration_s`, `speed_kmh` · index: `trip_id`, (`license_plate`,`occurred_at`), (`driver_name`,`occurred_at`), (`trip_id`,`event_type`,`occurred_at`)
+* **`alert_codes`** — พจนานุกรม (ชื่อไทย/อังกฤษ, severity, `alert_no`) · unique index `alert_code`
+* Postgres (`idream_chat`) เก็บเฉพาะ checkpoint ของ LangGraph (หัวข้อ 3) ส่วน `db/schema.sql` และ `scripts/load_db.py` เป็นของเดิมจากตอนที่ fleet data อยู่ใน Postgres ตอนนี้ **แอปไม่ได้ใช้** (เก็บไว้อ้างอิง)
 * เก็บเวลาเป็น UTC ทั้งหมด บอทแปลงเป็น **Asia/Bangkok (+07:00)** ตอนแสดงผลและตอนตีความ "เมื่อวาน" ฯลฯ
 
-**"event" ในมุมผู้ใช้คืออะไร?** ตารางเก็บ 1 แถวต่อ 1 นาที ถ้านับตรง ๆ การขับเร็วต่อเนื่อง 10 นาทีจะกลายเป็น 10 "ครั้ง" Governed API จึงรวมหน้าต่างที่ติดกัน (ห่างกัน ≤ 90 วินาที) ของทริปเดียวกันและประเภทเดียวกันเป็น 1 **episode** (SQL แบบ gaps-and-islands, ค่า `EPISODE_GAP_SECONDS`) และใช้ **level สูงสุด** ของ episode ตัวเลขใน UC-02/03/05 จึงเป็นจำนวน episode
+**"event" ในมุมผู้ใช้คืออะไร?** ตารางเก็บ 1 แถวต่อ 1 นาที ถ้านับตรง ๆ การขับเร็วต่อเนื่อง 10 นาทีจะกลายเป็น 10 "ครั้ง" Governed API จึงรวมหน้าต่างที่ติดกัน (ห่างกัน ≤ 90 วินาที) ของทริปเดียวกันและประเภทเดียวกันเป็น 1 **episode** (`build_episodes_from_events()` ใน `app/governed_api.py`, ค่า `EPISODE_GAP_SECONDS`) และใช้ **level สูงสุด** ของ episode ตัวเลขใน UC-02/03/05 จึงเป็นจำนวน episode ส่วน harsh นับ **วินาที** ใน penalty (D-14) แต่ "กี่ครั้ง" ที่ตอบผู้ใช้คือจำนวน episode
 
 ---
 
@@ -187,7 +217,7 @@ python scripts/generate_data.py --mode shift
 python scripts/load_db.py                                         # โหลดเข้า Postgres ใหม่
 ```
 
-ผลการรันล่าสุด: anchor **2026-10-12** → ข้อมูลอยู่ระหว่าง **2026-08-22 … 2026-10-12 (UTC)** ซึ่งมีข้อมูลของ "วันนี้" ด้วย
+ผลการรันล่าสุด (`risk_config.json`): anchor **2026-11-01** → ข้อมูลอยู่ระหว่าง **2026-09-11 … 2026-11-01 (UTC)** ซึ่งมีข้อมูลของ anchor ด้วย (ถ้าจะ demo ในวันอื่น ให้รันใหม่หรือตรึง `POC_NOW`)
 `source_trip_start` เก็บเวลาเดิมปี 2021/2022 ไว้เพื่อตรวจย้อนกลับ
 
 > ข้อควรระวัง: ทริปของ "วันนี้" ใน sample จบเวลาประมาณ 13:46 (เวลาไทย) ถ้ารันสคริปต์ก่อนเวลานั้น ข้อมูลของวันนี้จะมีเวลาในอนาคต สคริปต์จะแจ้งเตือน (NOTE) ให้ทราบ
@@ -204,15 +234,17 @@ python scripts/load_db.py                                         # โหลด
 
 ระดับ → severity: L1 = LOW (เตือน), L2 = MEDIUM (อันตราย), L3 = HIGH (วิกฤต)
 
+> level 1 ของ HEADWAY / OVERTAKING / SPEEDING ยังมีรหัสในพจนานุกรม แต่ **ไม่เกิดเป็น event และน้ำหนัก 0** (ถือเป็นการขับปกติตาม i-DREAMS D6.1/D6.3, D-22/D-23) ส่วน FATIGUE และ HARSH level 1 ยังนับเป็น event
+
 | ลำดับ | ประเภท         | ไทย              | คอลัมน์ต้นทาง                                | ค่าในหน้าต่างหมายถึง | alert_no (L1 / L2 / L3) |
 | ----- | -------------- | ---------------- | -------------------------------------------- | -------------------- | ----------------------- |
 | 01    | `HEADWAY`      | ขับตามชิด        | `iDreams_Headway_Map_level_{1,2,3}_sum`      | วินาที               | A0101 / A0102 / A0103   |
 | 02    | `OVERTAKING`   | แซงผิดกฎ         | `iDreams_Overtaking_Map_…`                   | วินาที               | A0201 / A0202 / A0203   |
 | 03    | `SPEEDING`     | ขับเร็วเกินกำหนด | `iDreams_Speeding_Map_…`                     | วินาที               | A0301 / A0302 / A0303   |
-| 04    | `FATIGUE`      | ง่วง/อ่อนล้า     | `iDreams_Fatigue_Map_…`                      | วินาที               | A0401 / A0402 / A0403   |
-| 05    | `HARSH_ACCEL`  | เร่งกระชาก       | `DEM_evt_ha_lvl_{L,M,H}_sum` (L→1, M→2, H→3) | จำนวนครั้ง           | A0501 / A0502 / A0503   |
-| 06    | `HARSH_BRAKE`  | เบรกกะทันหัน     | `DEM_evt_hb_lvl_…`                           | จำนวนครั้ง           | A0601 / A0602 / A0603   |
-| 07    | `HARSH_CORNER` | เข้าโค้งแรง      | `DEM_evt_hc_lvl_…`                           | จำนวนครั้ง           | A0701 / A0702 / A0703   |
+| 04    | `FATIGUE`      | ความเหนื่อยล้า (ประเมินจากเวลาขับ) | `iDreams_Fatigue_Map_…`                      | วินาที               | A0401 / A0402 / A0403   |
+| 05    | `HARSH_ACCEL`  | เร่งกระชาก       | `DEM_evt_ha_lvl_{L,M,H}_sum` (L→1, M→2, H→3) | วินาทีใน state      | A0501 / A0502 / A0503   |
+| 06    | `HARSH_BRAKE`  | เบรกกะทันหัน     | `DEM_evt_hb_lvl_…`                           | วินาทีใน state      | A0601 / A0602 / A0603   |
+| 07    | `HARSH_CORNER` | เข้าโค้งแรง      | `DEM_evt_hc_lvl_…`                           | วินาทีใน state      | A0701 / A0702 / A0703   |
 
 ยังไม่ได้ map (เพิ่มได้ภายหลัง): forward-collision warning, lane-departure, คนเดินถนนในโซนอันตราย, อัตราการเต้นหัวใจ (IBI)
 ถ้ามี alert code จริงของระบบ ให้แก้ฟังก์ชัน `build_alert_codes()` ใน `scripts/generate_data.py` ที่เดียว
@@ -225,15 +257,17 @@ python scripts/load_db.py                                         # โหลด
 
 ```
 penalty (iDreams maps) = Σ วินาทีที่อยู่ใน level L × W[L]                  W = {L1: 1, L2: 3, L3: 10}
-penalty (harsh events) = Σ จำนวนครั้งที่ level L × W[L] × 5                (harsh 1 ครั้ง ≈ 5 วินาที)
+                         (Headway / Overtaking / Speeding: ระดับ 1 = W 0 และไม่เป็น event ตาม i-DREAMS D6.1/D6.3 — D-22, D-23)
+penalty (harsh events) = Σ วินาทีที่อยู่ใน level L × W[L]                  (DEM_*_sum เป็นวินาที ไม่คูณ 5 — D-14)
 penalty_points(ทริป)   = ผลรวมสองส่วน
 
-risk_score = min(100, 100 × (penalty_points / ชั่วโมงขับ) / RISK_SCALE)    RISK_SCALE = 60,000 คะแนน/ชั่วโมง
+risk_score = min(100, 100 × (penalty_points / ชั่วโมงขับ) / RISK_SCALE)    RISK_SCALE = 14,600 คะแนน/ชั่วโมง (ปรับใหม่หลังแก้หน่วย harsh และ D-22/D-23 ให้ trip มัธยฐาน ≈ 50; เดิม 60,000)
 risk_level = HIGH ถ้า ≥ 65 · MEDIUM ถ้า ≥ 40 · นอกนั้น LOW
 ```
 
 * คะแนนรายทริปใช้ penalty และระยะเวลาของทริปนั้น ส่วน **คะแนนรายช่วงเวลา/รายคนขับ** (UC-01, UC-04) = `Σ penalty / Σ ชั่วโมง` ของทุกทริปในช่วง (ถ่วงน้ำหนักตามเวลา ไม่ใช่เฉลี่ยของค่าเฉลี่ย)
-* `RISK_SCALE` **ปรับให้เข้ากับ sample ที่หนาแน่นมาก** เพื่อให้คะแนนกระจายตัว (คะแนนรายทริป: เฉลี่ย 52, p25 = 39, p75 = 61; ทริป HIGH 139 / MEDIUM 335 / LOW 178) ข้อมูลจริงต้องปรับใหม่
+* `RISK_SCALE` **ปรับให้เข้ากับ sample ที่หนาแน่นมาก** เพื่อให้คะแนนกระจายตัว (คะแนนรายทริป: เฉลี่ย 54.9, มัธยฐาน 49.9, p25 = 36.5, p75 = 70.3; ทริป HIGH 187 / MEDIUM 258 / LOW 207 — ก่อนแก้ WP1 เป็น 139 / 335 / 178 เก็บไว้ที่ `reports/before_fix/`) ข้อมูลจริงต้องปรับใหม่
+* สัดส่วน penalty รวมหลังแก้ (%): harsh cornering 33.2 · fatigue 22.7 · speeding 20.8 · harsh accel 8.8 · harsh brake 8.7 · headway 5.9 · overtaking 0.0 (รายละเอียดใน `reports/WP1_before_after.md`) trip ยาวถูกลงโทษจาก Fatigue ซึ่งผูกกับเวลาขับ ไม่ใช่พฤติกรรม
 * "แนวโน้ม" ใน UC-01 เทียบกับช่วงก่อนหน้าที่ยาวเท่ากัน ต่างไม่เกิน ±3 คะแนนถือว่าทรงตัว
 
 ---
@@ -284,25 +318,27 @@ risk_level = HIGH ถ้า ≥ 65 · MEDIUM ถ้า ≥ 40 · นอกนั
 ```powershell
 cd work-space/chatbot-with-idream
 pip install -r requirements.txt
-docker compose up -d                 # Postgres 16 ที่ localhost:5433 (user/pass/db = idream)
+docker compose up -d                 # Postgres 16 (localhost:5433, db idream_chat) + MongoDB 7.0 (localhost:27018, db idream_fleet)
 python scripts/generate_data.py      # สร้าง CSV -> data/generated
-python scripts/load_db.py            # สร้าง schema + bulk load
-python tests/smoke_test.py           # รันทุก scenario ผ่าน LangGraph (ต้องได้ FAILED: 0)
+python scripts/seed_mongo.py         # สร้าง collection + index + bulk load เข้า MongoDB
+python tests/offline_test.py         # ไม่ต้องใช้ DB: intent / FB-06 / glossary
+python tests/smoke_test.py           # ทุก scenario ผ่าน LangGraph (ต้องรัน Postgres + MongoDB และ seed แล้ว; ต้องได้ FAILED: 0)
 python -m uvicorn app.main:app --port 8000
 ```
-Environment variables: `DATABASE_URL`, `POC_NOW` (ตรึงเวลา "now" เช่น `2026-10-12T21:00:00+07:00`), `DASHBOARD_URL`
+Environment variables: `DATABASE_URL` (Postgres checkpoint), `MONGO_URI`, `MONGO_DB`, `POC_NOW` (ตรึงเวลา "now" เช่น `2026-10-12T21:00:00+07:00`), `DASHBOARD_URL`
 
 โครงสร้างไฟล์
 ```
 chatbot-with-idream/
 ├─ docker-compose.yml  requirements.txt  README.md
 ├─ docs/POC_DESIGN.md                  ← เอกสารนี้
-├─ scripts/generate_data.py            ← sample CSV → CSV ที่ shift เวลา + mapping + 2 ตาราง + alert codes
-├─ scripts/load_db.py                  ← สร้าง schema + COPY เข้า Postgres
-├─ db/schema.sql
+├─ scripts/generate_data.py            ← sample CSV → CSV ที่ shift เวลา + mapping + trips/events + alert codes + risk_config.json
+├─ scripts/seed_mongo.py               ← สร้าง collection + index + bulk load เข้า MongoDB
+├─ scripts/load_db.py · db/schema.sql  ← ของเดิม (fleet data ใน Postgres) ไม่ได้ใช้แล้ว
 ├─ data/generated/*.csv|json
-├─ app/  config · timeparse · governed_api · llm (mock) · graph (LangGraph) · scenarios · main · static/index.html
-└─ tests/smoke_test.py
+├─ app/  config · timeparse · governed_api · llm (mock) · knowledge (glossary) · graph (LangGraph) · chat_db · scenarios · main · static/index.html
+├─ tests/  smoke_test.py · offline_test.py
+└─ reports/  WP1_before_after.md · before_fix/ · after_fix_staging/ · charts/
 ```
 
 ---
@@ -314,4 +350,8 @@ chatbot-with-idream/
 3. **นิยาม event** (รวม episode ที่ห่างกัน 90 วินาที, harsh จากหน้าต่าง) เป็นสมมติฐาน และ alert code เป็นตารางที่ออกแบบเอง (หัวข้อ 7)
 4. **FB-05 "หัวข้อเดียวกัน"**: ทำแบบง่าย คือนับ fallback ติดกัน 2 ครั้งใด ๆ (ไม่ได้ track หัวข้อ)
 5. ไม่มี auth จริง `role` เป็น dropdown และ password ของ Postgres เป็นค่า default ของ docker
-6. Dashboard Guide (REQ-01), tool คำนวณ/กราฟ (REQ-05/06) และรายงานระดับกองรถ (REQ-08) เลื่อนไปรอบถัดไป
+6. **น้ำหนักของ Fatigue** ในคะแนน (ตอนนี้ ~23% ของ penalty) และ trip ยาวถูกลงโทษจากเวลา ไม่ใช่พฤติกรรม ยังต้องตัดสินว่าจะคงที่ ลดลง หรือแยกรายงานเป็นอีกคอลัมน์
+7. **น้ำหนัก harsh** ยังคงเดิมหลังแก้เป็นวินาที (harsh cornering ยัง 33% ของ penalty — R-10 ยังเปิด)
+8. **Overtaking ไม่มี event เลย** ใน sample (มีแต่ level 1) ต้องตัดสินว่าจะซ่อนหมวดนี้จากบอทหรือยอมให้ตอบ FB-04
+9. `db/schema.sql` / `scripts/load_db.py` เป็นของเดิมที่ไม่ได้ใช้ ควรลบหรือย้ายไป `legacy/` เมื่อยืนยันแล้ว
+10. Dashboard Guide (REQ-01), tool คำนวณ/กราฟ (REQ-05/06) และรายงานระดับกองรถ (REQ-08) เลื่อนไปรอบถัดไป

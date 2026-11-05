@@ -82,9 +82,9 @@
 | | `iDreams_Speeding_Map_level_1,2,3_{mean,sum}` | วินาทีขับความเร็วเกินกำหนด (L1, L2, L3) | 1. รวมวินาทีสะสมแยกตาม Level<br>2. สร้าง Event `SPEEDING_L1..L3` (`A0301`–`A0303`) ถ่วงน้ำหนัก Penalty (×1.0, ×3.0, ×10.0) | `driver_trip_histories.speeding_l1_s, l2_s, l3_s`<br>`driver_events` |
 | **iDreams Risk Maps (Fatigue)** | `iDreams_Fatigue_Map_level_0_{mean,sum}` | วินาทีสภาวะตื่นตัวปกติ | สภาวะปกติ | *ไม่สร้าง Event* |
 | | `iDreams_Fatigue_Map_level_1,2,3_{mean,sum}` | วินาทีตรวจพบอาการเหนื่อยล้า/ง่วง (L1, L2, L3) | 1. รวมวินาทีสะสมแยกตาม Level<br>2. สร้าง Event `FATIGUE_L1..L3` (`A0401`–`A0403`) ถ่วงน้ำหนัก Penalty (×1.0, ×3.0, ×10.0) | `driver_trip_histories.fatigue_l1_s, l2_s, l3_s`<br>`driver_events` |
-| **Driving Events (Harsh Acceleration)** | `DEM_evt_ha_lvl_{L,M,H}_sum` | จำนวนครั้งเร่งกระชาก (ต่ำ/กลาง/สูง) | 1. รวมจำนวนครั้งประจำทริป<br>2. ถ้ามีครั้งที่เกิด จะสร้าง Event `HARSH_ACCEL_L1..L3` (`A0501`–`A0503`) โดยคิด Penalty = ครั้ง × วินาทีประเมิน (5s) × น้ำหนัก (×1.0, ×3.0, ×10.0) | `driver_trip_histories.harsh_accel_l1, l2, l3`<br>`driver_events` |
-| **Driving Events (Harsh Braking)** | `DEM_evt_hb_lvl_{L,M,H}_sum` | จำนวนครั้งเบรกกะทันหัน (ต่ำ/กลาง/สูง) | รวมครั้ง และสร้าง Event `HARSH_BRAKE_L1..L3` (`A0601`–`A0603`) พร้อมคิด Penalty | `driver_trip_histories.harsh_brake_l1, l2, l3`<br>`driver_events` |
-| **Driving Events (Harsh Cornering)** | `DEM_evt_hc_lvl_{L,M,H}_sum` | จำนวนครั้งเข้าโค้งรุนแรง (ต่ำ/กลาง/สูง) | รวมครั้ง และสร้าง Event `HARSH_CORNER_L1..L3` (`A0701`–`A0703`) พร้อมคิด Penalty | `driver_trip_histories.harsh_corner_l1, l2, l3`<br>`driver_events` |
+| **Driving Events (Harsh Acceleration)** | `DEM_evt_ha_lvl_{L,M,H}_sum` | วินาทีที่อยู่ในสถานะเร่งกระชาก (ต่ำ/กลาง/สูง) | 1. รวมวินาทีประจำทริป<br>2. ถ้ามีวินาทีที่เกิด จะสร้าง Event `HARSH_ACCEL_L1..L3` (`A0501`–`A0503`) โดยคิด Penalty = วินาที × น้ำหนัก (×1.0, ×3.0, ×10.0) (ไม่คูณ 5) | `driver_trip_histories.harsh_accel_l1, l2, l3`<br>`driver_events` |
+| **Driving Events (Harsh Braking)** | `DEM_evt_hb_lvl_{L,M,H}_sum` | วินาทีที่อยู่ในสถานะเบรกกะทันหัน (ต่ำ/กลาง/สูง) | รวมวินาที และสร้าง Event `HARSH_BRAKE_L1..L3` (`A0601`–`A0603`) พร้อมคิด Penalty | `driver_trip_histories.harsh_brake_l1, l2, l3`<br>`driver_events` |
+| **Driving Events (Harsh Cornering)** | `DEM_evt_hc_lvl_{L,M,H}_sum` | วินาทีที่อยู่ในสถานะเข้าโค้งรุนแรง (ต่ำ/กลาง/สูง) | รวมวินาที และสร้าง Event `HARSH_CORNER_L1..L3` (`A0701`–`A0703`) พร้อมคิด Penalty | `driver_trip_histories.harsh_corner_l1, l2, l3`<br>`driver_events` |
 | **ฟิลด์อื่น ๆ ที่ไม่ได้นำมาสร้าง Event** | `ME_Car_wipers_median`<br>`ME_Car_high_beam_median`<br>`ME_AWS_time_indicator_median` | ตัวบ่งชี้สภาพอากาศ แสงไฟ และทัศนวิสัย | เป็นข้อมูลบริบทสิ่งแวดล้อม ไม่ได้กำหนดเป็น Alert Event ใน Use Case ระยะแรก | *ไม่ได้เก็บลง DB* |
 | | `ME_AWS_hw_measurement_mean`<br>`ME_AWS_tsr_level_mean`<br>`ME_TSR_tsr_1_speed_median` | ข้อมูลป้ายจราจรและระยะหน้ารถจาก Mobileye | ข้อมูลซ้ำซ้อนกับ `iDreams_Headway_Map` และ `Speeding_Map` ที่ผ่านการประมวลผลแล้ว | *ไม่ได้เก็บลง DB* |
 | | `ME_AWS_fcw_mean`<br>`ME_AWS_pcw_mean`<br>`ME_AWS_pedestrian_dz_mean`<br>`ME_LDW_Map_type_{L,R}_mean` | การเตือนชนด้านหน้า ชนคนเดินถนน และเตือนออกนอกเลน | มีค่าเกิดน้อยมากในตัวอย่าง สามารถเชื่อมเข้ากับตาราง Alert Code ใน Phase ถัดไปได้ | *ยังไม่ได้นำมาคิดใน POC นี้* |
@@ -97,11 +97,11 @@
 ฟิลด์เหล่านี้ไม่ได้มีอยู่ใน CSV ดั้งเดิม แต่เป็นสิ่งที่สร้างขึ้นมาใหม่เพื่อตอบโจทย์ Use Case การติดตามความปลอดภัย:
 
 1. **`penalty_points` (คำนวณระดับทริป)**:
-   $$\text{Penalty} = \sum (\text{วินาทีที่เสี่ยงแต่ละระดับ} \times \text{Weight}) + \sum (\text{จำนวนครั้ง Harsh Event} \times 5\text{s} \times \text{Weight})$$
-   โดยที่น้ำหนัก $\text{Weight} = \{L1: 1.0, L2: 3.0, L3: 10.0\}$
+   $$\text{Penalty} = \sum (\text{วินาทีที่เสี่ยงแต่ละระดับ} \times \text{Weight}) + \sum (\text{วินาที Harsh Event} \times \text{Weight})$$
+   โดยที่น้ำหนัก $\text{Weight} = \{L1: 1.0, L2: 3.0, L3: 10.0\}$ ยกเว้น Headway / Overtaking / Speeding ระดับ 1 ที่ i-DREAMS ถือเป็นการขับปกติ ($\text{Weight}=0$ และไม่นับเป็น Event)
 2. **`risk_score` (คะแนน 0–100)**:
-   $$\text{Risk Score} = \min\left(100, 100 \times \frac{\text{Penalty} / \text{ชั่วโมงขับ}}{60,000}\right)$$
-   (สเกล $60,000$ คะแนนต่อชั่วโมง ถูกปรับจูนตามความหนาแน่นของเหตุการณ์ในชุดข้อมูล เพื่อให้ค่าเฉลี่ยทริปอยู่ที่ประมาณ 50 คะแนน)
+   $$\text{Risk Score} = \min\left(100, 100 \times \frac{\text{Penalty} / \text{ชั่วโมงขับ}}{14,600}\right)$$
+   (สเกล $14,600$ คะแนนต่อชั่วโมง ถูกปรับจูนตามความหนาแน่นของเหตุการณ์ในชุดข้อมูล เพื่อให้ค่าเฉลี่ยทริปอยู่ที่ประมาณ 50 คะแนน)
 3. **`risk_level`**: จัดกลุ่มตามเกณฑ์ $\ge 65 \rightarrow \text{HIGH}$, $\ge 40 \rightarrow \text{MEDIUM}$, อื่น ๆ $\rightarrow \text{LOW}$
 4. **`driver_events` Episode Aggregation**:
    - เนื่องจากข้อมูลดิบเก็บทีละ 60 วินาที หากขับเร็วต่อเนื่อง 5 นาที ข้อมูลจะมี 5 แถว

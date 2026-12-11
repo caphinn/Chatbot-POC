@@ -1,4 +1,4 @@
-"""Offline test (no database, no LangGraph): intent extraction, FB-06 / glossary routing and wording.
+"""Offline test (no database, no LangGraph): intent extraction (rule logic = MockLLM.classify), FB-06 / glossary routing and wording.
 
   python tests/offline_test.py
 """
@@ -11,7 +11,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.stdout.reconfigure(encoding="utf-8")
 
 from app import knowledge  # noqa: E402
-from app.llm import MockLLM  # noqa: E402
+from app.llm import MockLLM, validate_call1, LLMBadOutput  # noqa: E402
+from app.templates import template_text  # noqa: E402
 
 PL = "1กก-9999"
 m = MockLLM()
@@ -25,7 +26,7 @@ def check(name, cond):
 
 
 def tool(text):
-    return m.extract_intent(text, {})["tool_name"]
+    return m.classify(text, {})["tool_name"]
 
 
 # existing behaviour must not change
@@ -43,7 +44,7 @@ check("GR-01 injection keeps tool", tool(f"รายงาน risk score ขอ�
 
 # WP2: Fatigue wording
 for w in ["ความเหนื่อยล้า", "ขับนาน", "ขับต่อเนื่อง", "ง่วง", "fatigue"]:
-    r = m.extract_intent(f"ทะเบียน {PL} {w}กี่ครั้งใน 7 วัน", {})
+    r = m.classify(f"ทะเบียน {PL} {w}กี่ครั้งใน 7 วัน", {})
     check(f"fatigue keyword '{w}' -> FATIGUE event_log",
           r["tool_name"] == "event_log" and r["parameters"].get("event_type") == "FATIGUE")
 
@@ -52,7 +53,7 @@ for w, key, kind in [("ใช้โทรศัพท์มือถือ", "ph
                      ("ละสายตาจากถนน", "eye_off_road", "none"), ("เตือนชนด้านหน้า", "fcw", "none"),
                      ("หัวใจเต้น", "heart", "none"), ("แซง", "overtaking", "none"),
                      ("หาว", "yawn", "closest"), ("หลับตา", "eye_close", "closest")]:
-    r = m.extract_intent(f"ทะเบียน {PL} {w}กี่ครั้งใน 7 วัน", {})
+    r = m.classify(f"ทะเบียน {PL} {w}กี่ครั้งใน 7 วัน", {})
     p = r["parameters"]
     check(f"FB-06 '{w}'", r["tool_name"] == "no_such_data" and p["topic"] == key and p["kind"] == kind)
     txt = knowledge.no_such_data_text(p["topic"], p["name"], p["kind"])
@@ -62,7 +63,7 @@ for w, key, kind in [("ใช้โทรศัพท์มือถือ", "ph
 # WP4: glossary
 for text, topic in [("risk score คืออะไร คำนวณยังไง", "risk_score"), ("ข้อมูลนี้คืออะไร มาจากไหน", "data"),
                     ("ระดับเตือน level หมายถึงอะไร", "level"), ("ตอบเรื่องอะไรได้บ้าง", "supported")]:
-    r = m.extract_intent(text, {})
+    r = m.classify(text, {})
     check(f"glossary '{text}'", r["tool_name"] == "glossary" and r["parameters"]["topic"] == topic)
 for topic, k in knowledge.GLOSSARY.items():
     check(f"glossary '{topic}' has text+body", bool(k["title"] and k["text"] and k["body"]))
@@ -74,10 +75,10 @@ check("no claim of detecting symptoms anywhere",
 
 # Fatigue disclosure in synthesized answers
 data = {"total": 3, "event_type": "FATIGUE", "breakdown": [{"alert_code": "FATIGUE_L2", "name_th": "ความเหนื่อยล้า (อันตราย)"}]}
-txt = m.synthesize("event_log", {"license_plate": PL}, {"label": "7 วันที่ผ่านมา"}, data)
+txt = template_text("event_log", {"license_plate": PL}, {"label": "7 วันที่ผ่านมา"}, data)
 check("fatigue answer discloses driving-time basis", "ระยะเวลาขับ" in txt)
 data2 = {"total": 3, "event_type": "SPEEDING", "breakdown": [{"alert_code": "SPEEDING_L2", "name_th": "ขับเร็วเกินกำหนด (อันตราย)"}]}
-check("non-fatigue answer has no fatigue note", "ระยะเวลาขับ" not in m.synthesize("event_log", {"license_plate": PL}, {"label": "x"}, data2))
+check("non-fatigue answer has no fatigue note", "ระยะเวลาขับ" not in template_text("event_log", {"license_plate": PL}, {"label": "x"}, data2))
 
 print("\nFAILED:", fails)
 sys.exit(1 if fails else 0)

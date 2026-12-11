@@ -23,6 +23,27 @@ services:
     volumes:
       - idream_mongodata:/data/db
 
+  # Governed API stand-in for the Go backend (G-API). Dev convenience: mounts the repo and installs deps on start.
+  governed-api:
+    image: python:3.12-slim
+    container_name: idream-governed-api
+    working_dir: /app
+    volumes:
+      - .:/app
+    environment:
+      MONGO_URI: mongodb://idream:idreampassword@mongodb:27017/?authSource=admin
+      GOV_SERVICE_TOKEN: ${GOV_SERVICE_TOKEN:-dev-service-token}
+      GOV_ENABLE_FAULTS: ${GOV_ENABLE_FAULTS:-0}
+      GOV_AUDIT_PATH: /app/logs/gov_audit.jsonl
+      POC_NOW: ${POC_NOW:-}
+    command: >
+      sh -c "pip install --no-cache-dir -q fastapi 'uvicorn>=0.29' 'pydantic>=2.6' 'pymongo>=4.9' tzdata &&
+             python -m uvicorn gov_service.main:app --host 0.0.0.0 --port 8081"
+    ports:
+      - "8081:8081"
+    depends_on:
+      - mongodb
+
 volumes:
   idream_pgdata:
   idream_mongodata:

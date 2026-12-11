@@ -1,26 +1,109 @@
 """LLM black box.
 
-`LLMClient` is the interface LangGraph depends on. `MockLLM` is a rule-based stand-in so the whole
-flow runs without an API key. To plug in a real model later, implement the same 2 methods
-(extract_intent -> JSON tool call, synthesize -> Thai text) and return it from `get_llm()`.
+`LLMClient` is the interface LangGraph depends on (always through `llm_guard.LLMGuard`, which counts the calls).
+It is async and streaming so a real model can be plugged in without touching the flow:
+
+  call 1  `extract_intent`      raw text -> {"tool_name", "parameters", "confidence", "candidates"?}
+  call 2  `synthesize_stream`   tool result -> Thai text, streamed piece by piece
+
+`MockLLM` is a rule-based stand-in (no API key / GPU). It adds simulated latency, token streaming and fault
+injection so G2 (call ceiling) and G3 (SSE) can be exercised end to end. The latency / TTFT it produces is
+SIMULATED: it proves the pipeline, it says nothing about Qwen performance.
 """
 from __future__ import annotations
 
+import asyncio
 import re
-from typing import Protocol
+from typing import Any, AsyncIterator, Protocol
+
+from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
 
 from . import config
+from .templates import chunk_text, template_text
 from .timeparse import find_time_phrase
+
+
+# ---------------------------------------------------------------------------- errors
+class LLMCallError(Exception):
+    """A single LLM call failed (provider error). Never retried (G2)."""
+
+
+class LLMTimeout(LLMCallError):
+    """A single LLM call (or one streamed chunk of call 2) exceeded its timeout."""
+
+
+class LLMBadOutput(LLMCallError):
+    """Call 1 returned something that is not a valid `Call1Result` ("broken JSON")."""
+
+
+# ---------------------------------------------------------------------------- call-1 contract
+# Real tools the Governed API knows + pseudo-tools that stand in for "exits" (tool_choice="required" friendly).
+REAL_TOOLS = ("risk_score", "warning_history", "event_log", "driver_ranking", "trip_timeline")
+PSEUDO_TOOLS = ("glossary", "no_such_data", "ambiguous")
+
+
+# Every parameter key the LLM may emit (unknown keys = broken output). Values are NOT judged here
+# (plate format, event_type, time phrase...): that is the Governed API's job.
+STR_PARAMS = ("license_plate", "driver_name", "relative_time", "event_type", "topic", "name", "kind")
+INT_PARAMS = ("limit", "_rank_ref")
+
+
+class Call1Result(BaseModel):
+    """Validated shape of call 1's output. Failing this = "JSON พัง" (see G2 failure rules)."""
+    model_config = ConfigDict(extra="forbid")
+    tool_name: str | None = None
+    parameters: dict[str, Any] = {}
+    confidence: float = 0.0
+    candidates: list[str] | None = None
+
+    @field_validator("tool_name")
+    @classmethod
+    def _allowed(cls, v):
+        if v is not None and v not in REAL_TOOLS and v not in PSEUDO_TOOLS:
+            raise ValueError(f"tool '{v}' is not in the allow-list")
+        return v
+
+    @field_validator("parameters")
+    @classmethod
+    def _known_keys(cls, v):
+        for k, val in v.items():
+            if k not in STR_PARAMS and k not in INT_PARAMS:
+                raise ValueError(f"unknown parameter key '{k}'")
+            if val is None:
+                continue
+            if k in STR_PARAMS and not isinstance(val, str):
+                raise ValueError(f"parameter '{k}' must be a string")
+            if k in INT_PARAMS and (not isinstance(val, int) or isinstance(val, bool)):
+                raise ValueError(f"parameter '{k}' must be an integer")
+        return v
+
+
+def validate_call1(raw: Any) -> dict:
+    """Return a clean call-1 dict or raise `LLMBadOutput`."""
+    try:
+        res = Call1Result.model_validate(raw)
+    except ValidationError as e:
+        raise LLMBadOutput(f"call1 output rejected: {e.errors()[0]['msg']}") from e
+    out: dict = {"tool_name": res.tool_name,
+                 "parameters": {k: v for k, v in res.parameters.items() if v is not None},
+                 "confidence": res.confidence}
+    if res.candidates is not None:
+        out["candidates"] = res.candidates
+    return out
 
 
 class LLMClient(Protocol):
     name: str
 
-    def extract_intent(self, text: str, context: dict) -> dict: ...
-    def synthesize(self, tool: str, params: dict, period: dict | None, data: dict) -> str: ...
+    async def extract_intent(self, text: str, context: dict) -> dict:
+        """call 1 -> {"tool_name": <tool | "glossary" | "no_such_data" | "ambiguous" | None>,
+                      "parameters": {...}, "confidence": float, "candidates"?: [...]}"""
+        ...
 
-
-from .knowledge import FATIGUE_NOTE  # noqa: E402
+    def synthesize_stream(self, tool: str, params: dict, period: dict | None, data: dict,
+                          context: dict | None = None) -> AsyncIterator[str]:
+        """call 2 -> yield the Thai answer piece by piece."""
+        ...
 
 
 # --------------------------------------------------------------------------- mock
@@ -58,8 +141,22 @@ RE_PLATE_RAW = re.compile(r"ทะเบียน\s*(.+?)(?=\s+(?:ใน|เด�
 class MockLLM:
     name = "mock-llm (rule-based)"
 
-    # ---- Step 2 of the diagram: raw text -> intent + parameters (JSON) -----------------
-    def extract_intent(self, text: str, context: dict) -> dict:
+    @staticmethod
+    def _fault(context: dict | None) -> str | None:
+        return (context or {}).get("fault") or config.MOCK_FAULT
+
+    # ---- call 1 (Step 2 of the diagram): raw text -> intent + parameters (JSON) ----------
+    async def extract_intent(self, text: str, context: dict) -> dict:
+        fault = self._fault(context)
+        await asyncio.sleep(config.MOCK_CALL1_MS / 1000)         # simulated latency
+        if fault == "call1_timeout":
+            await asyncio.sleep(config.LLM_CALL1_TIMEOUT_S + 30)  # never answers in time (guard cancels it)
+        if fault == "call1_bad_json":
+            return {"tool_name": "drop_table_users", "parameters": "not-a-dict"}   # fails Call1Result
+        return self.classify(text, context)
+
+    def classify(self, text: str, context: dict) -> dict:
+        """The (unchanged) rule-based tool selection. Pure + synchronous, so tests can call it directly."""
         t = text.strip()
         low = t.lower()
         params: dict = {}
@@ -116,37 +213,32 @@ class MockLLM:
 
         return {"tool_name": tool, "parameters": params, "confidence": 0.9}
 
-    # ---- Synthesis: tool result -> short Thai answer (details rendered by UI component) -
-    def synthesize(self, tool: str, params: dict, period: dict | None, data: dict) -> str:
-        who = params.get("license_plate") or params.get("driver_name") or ""
-        lbl = period["label"] if period else ""
-        if tool == "risk_score":
-            trend = {"worse": "แนวโน้มแย่ลง", "better": "แนวโน้มดีขึ้น", "flat": "ทรงตัว", None: "ยังเทียบช่วงก่อนหน้าไม่ได้"}[data["trend"]]
-            return (f"ทะเบียน {who} ช่วง {lbl} มี risk score {data['score']} ({data['level']}) จาก {data['trips']} ทริป "
-                    f"— {trend} ดูรายละเอียดด้านล่างครับ")
-        if tool == "warning_history":
-            s = data["by_severity"]
-            return (f"{who} ช่วง {lbl} มีการเตือนระดับอันตรายขึ้นไป {data['total']} ครั้ง "
-                    f"(วิกฤต {s['HIGH']} / อันตราย {s['MEDIUM']}) แสดงล่าสุด {data['shown']} รายการครับ")
-        if tool == "event_log":
-            et = f" ประเภท {data['breakdown'][0]['name_th'].split(' (')[0]}" if data.get("event_type") and data["breakdown"] else ""
-            top = data["breakdown"][0]["name_th"] if data["breakdown"] else "-"
-            txt = f"{who} ช่วง {lbl} ตรวจพบเหตุการณ์{et} {data['total']} ครั้ง บ่อยที่สุดคือ {top}"
-            if any(str(b.get("alert_code", "")).startswith("FATIGUE") for b in data["breakdown"]):
-                txt += f" ({FATIGUE_NOTE})"
-            return txt
-        if tool == "driver_ranking":
-            r = data["ranking"]
-            return (f"{len(r)} อันดับความเสี่ยงสูงสุด ช่วง {lbl} ครับ — อันดับ 1 คือ {r[0]['driver_name']} "
-                    f"({r[0]['license_plate']}) คะแนน {r[0]['score']}")
-        if tool == "trip_timeline":
-            n = len(data["trips"])
-            return (f"สรุปทริปวันที่ {lbl} ของ {who} ครับ {n} ทริป พบเหตุการณ์ทั้งหมด {data['total_events']} ครั้ง "
-                    f"(วิกฤต {data['by_severity']['HIGH']})")
-        return "เรียบร้อยครับ"
+    # ---- call 2: tool result -> short Thai answer, streamed (details rendered by the UI card) --------
+    async def synthesize_stream(self, tool: str, params: dict, period: dict | None, data: dict,
+                                context: dict | None = None) -> AsyncIterator[str]:
+        fault = self._fault(context)
+        if fault == "call2_error":
+            raise LLMCallError("mock call2 error")                  # fails before any piece is produced
+        text = template_text(tool, params, period, data)
+        for i, piece in enumerate(chunk_text(text)):
+            if fault == "call2_timeout" and i == 2:                 # stalls mid-stream (guard times the chunk out)
+                await asyncio.sleep(config.LLM_CALL2_TIMEOUT_S + 30)
+            await asyncio.sleep(config.MOCK_TOKEN_MS / 1000)        # simulated token latency
+            yield piece
 
 
 def get_llm() -> LLMClient:
+    """Factory. `mock` only for now.
+
+    `vllm` (Qwen via an OpenAI-compatible endpoint) is deliberately NOT written this round. Contract for whoever does:
+      call 1: non-streaming, tool_choice="required" with the 5 real tools + pseudo-tools
+              (glossary / no_such_data / ambiguous / out_of_domain); pass the user's time phrase RAW in
+              `relative_time`; return the dict described in `LLMClient.extract_intent`.
+      call 2: stream=True; yield text deltas. On any error just raise `LLMCallError` -- `LLMGuard` + the graph
+              fall back to `templates.template_text` (0 extra calls).
+    """
+    if config.LLM_PROVIDER == "vllm":
+        raise NotImplementedError("ทำหลังมี endpoint จาก P1 -- see get_llm() docstring for the contract")
     if config.LLM_PROVIDER != "mock":
         raise NotImplementedError("Only the mock LLM is implemented in this POC. Implement LLMClient and wire it here.")
     return MockLLM()

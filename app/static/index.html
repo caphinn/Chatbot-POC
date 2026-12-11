@@ -89,6 +89,7 @@ a.btn{display:inline-block;margin-top:8px;background:var(--pri);color:#fff;text-
   <h1>🚛 SCGJWD Assistant · i-Dreams POC</h1>
   <span class="pill" id="llm">LLM: …</span><span class="pill" id="now">now: …</span>
   <span class="sp"></span>
+  <label style="font-size:12px"><input type="checkbox" id="stream" checked> stream (SSE)</label>
   <label style="font-size:12px">role <select id="role"><option>manager</option><option>viewer</option></select></label>
   <button id="reset">↺ เริ่มบทสนทนาใหม่</button>
 </header>
@@ -122,10 +123,54 @@ async function ask(text, roleOverride){
   if(roleOverride) $('#role').value = roleOverride; else if($('#role').value==='viewer' && !roleOverride) {/* keep user's choice */}
   add('user', `<div class="bub">${esc(text)}</div>`);
   const wait = add('bot','<div class="bub">…</div>');
+  if($('#stream').checked) return askStream(text, wait);
   let r; try { r = await api('/api/chat',{thread_id:tid,text,role:$('#role').value}); } catch(e){ wait.innerHTML='<div class="bub">เชื่อมต่อเซิร์ฟเวอร์ไม่ได้</div>'; return; }
+  if(r.error){ wait.innerHTML = `<div class="bub">${esc(r.error.text)}</div>`; return; }
   wait.innerHTML = renderBot(r);
   wait.querySelectorAll('.chip').forEach(b => b.onclick = () => ask(b.dataset.t));
   log.scrollTop = log.scrollHeight;
+}
+
+// SSE over fetch (EventSource cannot POST). Events: status -> card -> token... -> done | fallback | error
+async function askStream(text, wait){
+  const st = {status:'', card:null, text:'', fb:null, err:[], done:null};
+  const paint = () => {
+    const c = st.card || st.fb || {};
+    const chips = (c.chips||[]).length ? `<div class="chips">${c.chips.map(x=>`<button class="chip" data-t="${esc(x.text)}">${esc(x.label)}</button>`).join('')}</div>` : '';
+    let tags='';
+    if(st.card && st.card.use_case) tags += `<span class="tag">${esc(st.card.use_case.id)} · ${esc(st.card.use_case.name)} · เดิม ${esc(st.card.use_case.old)}</span>`;
+    if(st.fb){ const f = (META.fallbacks||{})[st.fb.id] || (META.guards||{})[st.fb.id]; if(f){ const g=st.fb.id.startsWith('GR'); tags += `<span class="tag ${g?'gr':'fb'}">${esc(st.fb.id)} · ${esc(f.name)} · ${esc(f.old)}${f.strategy?' · '+esc(f.strategy):''}</span>`; } }
+    const bubText = st.fb ? st.fb.text : st.text;
+    const errs = st.err.map(e=>`<div class="bub" style="margin-top:6px;border-color:#fca5a5">⚠️ ${esc(e.text)}</div>`).join('');
+    const status = st.done ? `<div class="kv" style="margin-top:6px">llm_calls ${st.done.llm_calls} · fallback streak ${st.done.fail_count ?? '-'}${st.done.degraded?' · degraded (template text)':''} · trace_id ${esc(st.done.trace_id)}</div>`
+                           : `<div class="kv" style="margin-top:6px">${esc(st.status)}</div>`;
+    wait.innerHTML = `<div class="tags">${tags}</div>${bubText ? `<div class="bub">${esc(bubText)}</div>` : ''}${comp(c.component)}${chips}${errs}${status}`;
+    wait.querySelectorAll('.chip').forEach(b => b.onclick = () => ask(b.dataset.t));
+    log.scrollTop = log.scrollHeight;
+  };
+  const on = (ev, d) => {
+    if(ev==='status') st.status = d.stage==='understanding' ? 'กำลังทำความเข้าใจคำถาม…' : 'กำลังดึงข้อมูล…';
+    else if(ev==='card') st.card = d;
+    else if(ev==='token') st.text += d.delta;
+    else if(ev==='fallback') st.fb = d;
+    else if(ev==='error') st.err.push(d);
+    else if(ev==='done'){ st.done = d; if(d.degraded && st.card){ /* text shown is partial; final text is the template */ } }
+    paint();
+  };
+  try{
+    const r = await fetch('/api/chat/stream', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({thread_id:tid, text, role:$('#role').value})});
+    const rd = r.body.getReader(), dec = new TextDecoder(); let buf='';
+    for(;;){
+      const {value, done} = await rd.read(); if(done) break;
+      buf += dec.decode(value, {stream:true}).replace(/\r\n/g,'\n');
+      let i; while((i = buf.indexOf('\n\n')) >= 0){
+        const block = buf.slice(0,i); buf = buf.slice(i+2);
+        let ev=null, data=null;
+        block.split('\n').forEach(l => { if(l.startsWith('event:')) ev=l.slice(6).trim(); else if(l.startsWith('data:')) data=l.slice(5).trim(); });
+        if(ev && data) on(ev, JSON.parse(data));
+      }
+    }
+  }catch(e){ wait.innerHTML='<div class="bub">เชื่อมต่อเซิร์ฟเวอร์ไม่ได้</div>'; }
 }
 
 function renderBot(r){

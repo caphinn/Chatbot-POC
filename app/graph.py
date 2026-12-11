@@ -1,20 +1,30 @@
-"""LangGraph conversation flow.
+"""LangGraph conversation flow (async, streaming).
 
   START -> extract_intent -+-> (no tool)   -> fallback_gate
-                           +-> (ambiguous) -> fallback_gate
-                           +-> resolve_context -> call_tool -+-> ok -> synthesize -> END
-                                                             +-> missing/invalid/forbidden/empty -> fallback_gate
+                           +-> (ambiguous) -> fallback_gate          (also: call 1 failed -> FB-02, see G2)
+                           +-> resolve_context -> call_tool -+-> ok -> build_card -> synthesize -> END
+                                                             +-> missing/invalid/forbidden/empty/upstream_error -> fallback_gate
   fallback_gate -> fb_defer | fb_out_of_domain | fb_ambiguous | fb_missing | fb_no_data | fb_rejected -> END
   extract_intent -> glossary (static text about the data / risk score / levels)      -> END   (no Governed API)
   extract_intent -> fb_no_such_data (FB-06: topic the dataset does not have)          -> END   (not counted in FB-05)
+  call_tool -> fb_unavailable (FB-07: Governed API down / timeout / 5xx)              -> END   (bypasses fallback_gate: not counted in FB-05)
 
-State is kept per thread by a MemorySaver checkpointer (fail_count + last_ranking give the bot memory).
+Streaming (G3): nodes emit `status` / `card` / `token` / `error` through LangGraph's `custom` stream (StreamWriter);
+the `fallback` event is derived from the `updates` of the fb_* / glossary nodes. `turn_events()` is the single
+async generator behind both the SSE endpoint and the JSON endpoint.
+
+LLM access (G2): nodes reach an LLM ONLY through `guard` (LLMGuard), which counts every call against the turn's
+`TurnBudget` (<= LLM_CALL_BUDGET). No node holds an LLM client directly.
+
+State is kept per thread by the checkpointer from `chat_db` (AsyncPostgresSaver; fail_count + last_ranking give the bot memory).
 """
 from __future__ import annotations
 
+import asyncio
 from typing import Any, TypedDict
 import logging
 import sys
+import uuid
 
 # Ensure UTF-8 and basicConfig exist so logs print to terminal even outside FastAPI
 if not logging.getLogger().handlers:
@@ -30,16 +40,25 @@ if not logging.getLogger().handlers:
         stream=sys.stdout,
     )
 
+from langchain_core.runnables import RunnableConfig
 from langgraph.graph import END, START, StateGraph
+from langgraph.types import StreamWriter
 
-from . import chat_db, config, governed_api
+from . import chat_db, config, governed_client
+from .events import fallback_payload
 from .governed_api import FIELD_HELP, TOOLS, Forbidden, InvalidParam, MissingParams
-from .llm import get_llm
+from .governed_client import GovernedUnavailable
+from .llm import LLMBadOutput, LLMCallError, LLMTimeout, get_llm
+from .llm_guard import LLMBudgetExceeded, LLMGuard, TurnBudget, get_budget
 from . import knowledge
 from .scenarios import FALLBACKS, GUARDS, USE_CASES, examples, sample_context
+from .templates import chunk_text, template_text
 
 logger = logging.getLogger("app.graph")
-llm = get_llm()
+guard = LLMGuard(get_llm())          # the only way nodes reach an LLM
+GRAPH = None                          # compiled in startup() (needs the async checkpointer)
+
+DEFAULT_CANDIDATES = ["risk_score", "warning_history", "event_log"]
 
 
 class ChatState(TypedDict, total=False):
@@ -50,11 +69,12 @@ class ChatState(TypedDict, total=False):
     intent: dict
     tool_call: dict
     result: dict
-    status: str            # ok | ood | ambiguous | missing | invalid | forbidden | empty
+    status: str            # ok | ood | ambiguous | glossary | nosuch | pending | missing | invalid | forbidden | empty | upstream_error
     detail: dict
     reply: dict
     trace: list
     unresolved_rank: int | None
+    llm_calls: int
     # memory across turns
     fail_count: int
     last_ranking: list
@@ -65,19 +85,49 @@ def _t(state: ChatState, node: str, detail: Any) -> list:
     return [*state.get("trace", []), {"node": node, "detail": detail}]
 
 
+def _gov_mode() -> str:
+    return config.GOVERNED_MODE
+
+
+def _rc(run_config: RunnableConfig, key: str, default: Any = None) -> Any:
+    return (run_config.get("configurable") or {}).get(key, default)
+
+
 # ------------------------------------------------------------------------------ nodes
-def extract_intent(state: ChatState) -> dict:
-    intent = llm.extract_intent(state["user_text"], {"last_ranking": state.get("last_ranking")})
+async def extract_intent(state: ChatState, config: RunnableConfig, writer: StreamWriter) -> dict:  # noqa: F811 (LangGraph needs this name)
+    budget = get_budget(config)
+    ctx = {"last_ranking": state.get("last_ranking"), "fault": _rc(config, "fault")}
+    llm_error = None
+    try:
+        intent = await guard.call1(budget, state["user_text"], ctx)
+    except LLMBudgetExceeded:
+        llm_error = "budget_exceeded"
+    except LLMBadOutput as e:                       # broken JSON: no retry -> FB-02 (no error event, see plan §4.2)
+        llm_error = "bad_json"
+        logger.warning(f"[LangGraph] extract_intent -> call 1 returned invalid output: {e}")
+    except LLMTimeout as e:
+        llm_error = "timeout"
+        logger.warning(f"[LangGraph] extract_intent -> call 1 timed out: {e}")
+        writer({"event": "error", "code": "LLM_TIMEOUT", "text": "ระบบ AI ตอบช้าเกินกำหนด ลองถามใหม่อีกครั้งครับ"})
+    except LLMCallError as e:
+        llm_error = "error"
+        logger.warning(f"[LangGraph] extract_intent -> call 1 failed: {e}")
+        writer({"event": "error", "code": "LLM_ERROR", "text": "ระบบ AI ขัดข้องชั่วคราว ลองถามใหม่อีกครั้งครับ"})
+    if llm_error:
+        # Plan §4.2 (provisional, see Open Questions): call 1 failure -> status 'ambiguous' -> FB-02 (counts toward FB-05)
+        intent = {"tool_name": "ambiguous", "parameters": {}, "candidates": DEFAULT_CANDIDATES, "confidence": 0.0}
+
     tc = {"tool_name": intent["tool_name"], "parameters": intent.get("parameters", {})}
     status = {None: "ood", "ambiguous": "ambiguous", "glossary": "glossary", "no_such_data": "nosuch"}.get(intent["tool_name"])
-    logger.info(f"[LangGraph] extract_intent -> tool='{intent['tool_name']}', params={tc['parameters']}, confidence={intent.get('confidence')}")
+    logger.info(f"[LangGraph] extract_intent -> tool='{intent['tool_name']}', params={tc['parameters']}, confidence={intent.get('confidence')}"
+                + (f", llm_error={llm_error}" if llm_error else ""))
+    detail = {"llm": guard.name, "tool_call": tc, "confidence": intent.get("confidence")}
+    if llm_error:
+        detail["llm_error"] = f"llm_error:{llm_error}"
     out = {"intent": intent, "tool_call": tc, "reply": None, "result": None, "detail": {}, "unresolved_rank": None,
-           "trace": [{"node": "LangGraph · extract_intent", "detail": {"llm": llm.name, "tool_call": tc,
-                                                                    "confidence": intent.get("confidence")}}]}
-    if status:
-        out["status"] = status
-    else:
-        out["status"] = "pending"
+           "llm_calls": budget.used,
+           "trace": [{"node": "LangGraph · extract_intent", "detail": detail}]}
+    out["status"] = status or "pending"
     return out
 
 
@@ -114,11 +164,16 @@ def resolve_context(state: ChatState) -> dict:
             "trace": _t(state, "LangGraph · resolve_context", note or "no context needed")}
 
 
-def call_tool(state: ChatState) -> dict:
+async def call_tool(state: ChatState, config: RunnableConfig, writer: StreamWriter) -> dict:  # noqa: F811
     tc = state["tool_call"]
-    logger.info(f"[LangGraph] call_tool -> invoking Governed API '{tc['tool_name']}' (role={state.get('role', 'manager')})")
+    role = state.get("role", "manager")
+    writer({"event": "status", "stage": "fetching", "tool": tc["tool_name"]})
+    logger.info(f"[LangGraph] call_tool -> invoking Governed API '{tc['tool_name']}' (role={role}, mode={_gov_mode()})")
     try:
-        res = governed_api.execute(tc["tool_name"], tc["parameters"], role=state.get("role", "manager"))
+        res = await governed_client.call_tool(
+            tc["tool_name"], tc["parameters"], role=role, user_id=_rc(config, "user_id", "poc-user"),
+            request_id=_rc(config, "request_id", ""), thread_id=_rc(config, "thread_id", ""),
+            fault=_rc(config, "gov_fault"))
     except MissingParams as e:
         logger.warning(f"[LangGraph] call_tool -> Governed API rejected (MissingParams: {e.fields})")
         return {"status": "missing", "detail": {"fields": e.fields},
@@ -131,29 +186,39 @@ def call_tool(state: ChatState) -> dict:
         logger.warning(f"[LangGraph] call_tool -> Governed API rejected (Forbidden: {e.message})")
         return {"status": "forbidden", "detail": {"message": e.message},
                 "trace": _t(state, "Governed API", {"rejected": "RBAC", "message": e.message})}
-    payload = {"tool": res.tool, "params": res.params, "period": res.period, "empty": res.empty,
-               "data": res.data, "plate_known": res.plate_known}
-    trace = _t(state, "Governed API", {"pipeline": res.pipeline, "normalized_params": res.params,
-                                       "period": res.period, "empty": res.empty})
-    status = "empty" if res.empty else "ok"
-    logger.info(f"[LangGraph] call_tool -> Governed API returned status='{status}' (empty={res.empty})")
+    except GovernedUnavailable as e:
+        logger.error(f"[LangGraph] call_tool -> Governed API unavailable ({e})")
+        return {"status": "upstream_error", "detail": {"message": str(e)},
+                "trace": _t(state, "Governed API", {"rejected": "UPSTREAM_ERROR", "message": str(e)})}
+    payload = {"tool": res["tool"], "params": res["params"], "period": res["period"], "empty": res["empty"],
+               "data": res["data"], "plate_known": res.get("plate_known")}
+    trace = _t(state, "Governed API", {"pipeline": res.get("pipeline"), "normalized_params": res["params"],
+                                       "period": res["period"], "empty": res["empty"]})
+    status = "empty" if res["empty"] else "ok"
+    logger.info(f"[LangGraph] call_tool -> Governed API returned status='{status}' (empty={res['empty']})")
     return {"status": status, "result": payload, "trace": trace}
 
 
 def route_after_tool(state: ChatState) -> str:
-    dest = "synthesize" if state["status"] == "ok" else "fallback_gate"
+    if state["status"] == "ok":
+        dest = "build_card"
+    elif state["status"] == "upstream_error":
+        dest = "fb_unavailable"          # FB-07: skips fallback_gate, so fail_count is neither incremented nor reset
+    else:
+        dest = "fallback_gate"
     logger.info(f"[LangGraph] route_after_tool -> '{dest}' (status='{state['status']}')")
     return dest
 
 
-def synthesize(state: ChatState) -> dict:
+def build_card(state: ChatState, writer: StreamWriter) -> dict:
+    """Code, not LLM: result -> UI component + chips + memory. Emits `card` BEFORE call 2, and updates memory here so
+    the card / memory stay correct even if call 2 fails."""
     r = state["result"]
-    text = llm.synthesize(r["tool"], r["params"], r["period"], r["data"])
     uc = next((k for k, v in USE_CASES.items() if v["tool"] == r["tool"]), None)
     comp = {"type": {"risk_score": "stat_tile", "warning_history": "alert_list", "event_log": "event_log",
                      "driver_ranking": "ranking", "trip_timeline": "timeline"}[r["tool"]],
             "params": r["params"], "period": r["period"], **r["data"]}
-    logger.info(f"[LangGraph] synthesize -> generated component='{comp['type']}', use_case='{uc}'")
+    logger.info(f"[LangGraph] build_card -> component='{comp['type']}', use_case='{uc}'")
     memory: dict = {"fail_count": 0}
     if r["tool"] == "driver_ranking":
         memory["last_ranking"] = [{"rank": x["rank"], "driver_name": x["driver_name"],
@@ -162,9 +227,41 @@ def synthesize(state: ChatState) -> dict:
     follow = []
     if r["tool"] == "driver_ranking":
         follow = [{"label": "อันดับ 1 มีปัญหาอะไรบ้าง", "text": "อันดับ 1 มีปัญหาอะไรบ้าง"}]
-    reply = {"text": text, "component": comp, "chips": follow, "fallback": None,
-             "use_case": {"id": uc, **USE_CASES[uc]} if uc else None}
-    return {"reply": reply, **memory, "trace": _t(state, "LangGraph · synthesize", f"{llm.name} → text + UI component '{comp['type']}'")}
+    use_case = {"id": uc, **USE_CASES[uc]} if uc else None
+    reply = {"text": "", "component": comp, "chips": follow, "fallback": None, "use_case": use_case, "degraded": False}
+    writer({"event": "card", "component": comp, "chips": follow, "use_case": use_case})
+    return {"reply": reply, **memory, "trace": _t(state, "LangGraph · build_card", f"UI component '{comp['type']}' (code, 0 LLM call)")}
+
+
+async def synthesize(state: ChatState, config: RunnableConfig, writer: StreamWriter) -> dict:  # noqa: F811
+    """Call 2 only: stream the Thai answer. If it fails, use the deterministic template (card already sent)."""
+    r = state["result"]
+    budget = get_budget(config)
+    ctx = {"fault": _rc(config, "fault")}
+    streamed: list[str] = []
+    degraded = False
+    reason = None
+    try:
+        async for chunk in guard.call2_stream(budget, r["tool"], r["params"], r["period"], r["data"], ctx):
+            streamed.append(chunk)
+            writer({"event": "token", "delta": chunk})
+        text = "".join(streamed)
+        if not text.strip():
+            raise LLMBadOutput("call2 produced an empty answer")
+    except Exception as e:                           # CancelledError is a BaseException: it still propagates
+        degraded, reason = True, f"{type(e).__name__}: {e}"
+        logger.warning(f"[LangGraph] synthesize -> call 2 failed ({reason}); using template text")
+        text = template_text(r["tool"], r["params"], r["period"], r["data"])
+        if not streamed:                             # nothing sent yet -> stream the template instead
+            for piece in chunk_text(text):
+                writer({"event": "token", "delta": piece})
+    logger.info(f"[LangGraph] synthesize -> {len(text)} chars, degraded={degraded}, llm_calls={budget.used}")
+    reply = {**state["reply"], "text": text, "degraded": degraded}
+    detail = {"llm": guard.name, "llm_calls": budget.used, "degraded": degraded}
+    if reason:
+        detail["call2_error"] = reason
+        detail["partial_chars_streamed"] = sum(len(c) for c in streamed)
+    return {"reply": reply, "llm_calls": budget.used, "trace": _t(state, "LangGraph · synthesize", detail)}
 
 
 # ---- fallbacks ---------------------------------------------------------------------------
@@ -254,6 +351,19 @@ def fb_no_data(state: ChatState) -> dict:
             "trace": _t(state, "fb_no_data", {"plate_known": r["plate_known"]})}
 
 
+def fb_unavailable(state: ChatState) -> dict:
+    """FB-07 (plan Q1): the Governed API could not be reached / timed out / returned 5xx. Not a user mistake and a Dashboard
+    defer would not help while the data service is down -> reached directly from call_tool (never through fallback_gate), so
+    fail_count is left untouched. The raw error stays in the trace/log only."""
+    msg = state.get("detail", {}).get("message")
+    logger.warning(f"[LangGraph] Rendered FB-07 (System unavailable: {msg})")
+    text = "ขออภัยครับ ระบบข้อมูลไม่พร้อมใช้งานในขณะนี้ ไม่ใช่เพราะคำถามของคุณ — รอสักครู่แล้วลองถามใหม่อีกครั้งได้เลยครับ"
+    comp = {"type": "empty_state", "title": "ระบบไม่พร้อมใช้งาน", "body": text}
+    chips = [_chip("ลองใหม่", state["user_text"])]
+    return {"reply": {"text": text, "component": comp, "chips": chips, "fallback": _fb("FB-07")},
+            "trace": _t(state, "fb_unavailable", {"counted_in_FB05": False, "reason": msg})}
+
+
 def fb_rejected(state: ChatState) -> dict:
     d = state["detail"]
     forb = state["status"] == "forbidden"
@@ -309,46 +419,145 @@ def fb_defer(state: ChatState) -> dict:
             "trace": _t(state, "fb_defer", f"{config.FALLBACK_DEFER_THRESHOLD} consecutive fallbacks → Defer; counter reset")}
 
 
+
 # ------------------------------------------------------------------------------ build
-def build_graph():
+FALLBACK_NODES = frozenset({"fb_out_of_domain", "fb_ambiguous", "fb_missing", "fb_no_data", "fb_rejected", "fb_defer",
+                            "fb_no_such_data", "fb_unavailable", "glossary"})
+
+
+def build_graph(checkpointer):
+    """15 nodes, 3 routers (build_card and fb_unavailable are the 14th/15th)."""
     g = StateGraph(ChatState)
     for name, fn in [("extract_intent", extract_intent), ("resolve_context", resolve_context),
-                     ("call_tool", call_tool), ("synthesize", synthesize), ("fallback_gate", fallback_gate),
+                     ("call_tool", call_tool), ("build_card", build_card), ("synthesize", synthesize),
+                     ("fallback_gate", fallback_gate),
                      ("fb_out_of_domain", fb_out_of_domain), ("fb_ambiguous", fb_ambiguous),
                      ("fb_missing", fb_missing), ("fb_no_data", fb_no_data), ("fb_rejected", fb_rejected),
-                     ("fb_defer", fb_defer), ("fb_no_such_data", fb_no_such_data), ("glossary", glossary)]:
+                     ("fb_defer", fb_defer), ("fb_no_such_data", fb_no_such_data), ("fb_unavailable", fb_unavailable),
+                     ("glossary", glossary)]:
         g.add_node(name, fn)
     g.add_edge(START, "extract_intent")
     g.add_conditional_edges("extract_intent", route_after_intent,
                             ["fallback_gate", "resolve_context", "glossary", "fb_no_such_data"])
     g.add_edge("resolve_context", "call_tool")
-    g.add_conditional_edges("call_tool", route_after_tool, ["synthesize", "fallback_gate"])
+    g.add_conditional_edges("call_tool", route_after_tool, ["build_card", "fallback_gate", "fb_unavailable"])
+    g.add_edge("build_card", "synthesize")
     g.add_conditional_edges("fallback_gate", route_fallback,
                             ["fb_defer", "fb_out_of_domain", "fb_ambiguous", "fb_missing", "fb_no_data", "fb_rejected"])
     for n in ("synthesize", "fb_out_of_domain", "fb_ambiguous", "fb_missing", "fb_no_data", "fb_rejected", "fb_defer",
-              "fb_no_such_data", "glossary"):
+              "fb_no_such_data", "fb_unavailable", "glossary"):
         g.add_edge(n, END)
-    checkpointer = chat_db.get_checkpointer()
     return g.compile(checkpointer=checkpointer)
 
 
-GRAPH = build_graph()
+async def startup() -> None:
+    """Open the state backend + Governed API client, then compile the graph. Call once (FastAPI lifespan)."""
+    global GRAPH
+    saver = await chat_db.open_checkpointer()
+    await governed_client.open_client()
+    GRAPH = build_graph(saver)
+    logger.info(f"[LangGraph] graph ready (state_backend={chat_db.backend()}, governed_mode={config.GOVERNED_MODE})")
 
 
-def chat(thread_id: str, text: str, role: str = "manager") -> dict:
-    logger.info(f"[LangGraph] ──► Chat turn started (thread_id='{thread_id}', role='{role}'): \"{text}\"")
-    out = GRAPH.invoke({"user_text": text, "role": role}, config={"configurable": {"thread_id": thread_id}})
-    reply = out["reply"]
-    reply["trace"] = out["trace"]
-    reply["fail_count"] = out.get("fail_count", 0)
+async def shutdown() -> None:
+    global GRAPH
+    GRAPH = None
+    await governed_client.close_client()
+    await chat_db.close()
+
+
+# ------------------------------------------------------------------------------ turn execution
+def _is_state_error(e: BaseException) -> bool:
+    """psycopg / psycopg_pool errors = the checkpoint store is unavailable."""
+    return any(c.__module__.startswith("psycopg") for c in type(e).__mro__)
+
+
+async def turn_events(thread_id: str, text: str, role: str = "manager", user_id: str = "poc-user",
+                      request_id: str | None = None, fault: str | None = None, gov_fault: str | None = None):
+    """Async generator of `(event_name, payload)` for one turn.
+
+    Public events: status, card, token, fallback, error, done (see events.py). Internal: `_final` (full reply for the
+    JSON endpoint). Cancelling the consumer cancels the graph run (CancelledError propagates; nothing keeps running).
+    """
+    if GRAPH is None:
+        raise RuntimeError("graph not started: call `await graph.startup()` first")
+    request_id = request_id or uuid.uuid4().hex
+    budget = TurnBudget(config.LLM_CALL_BUDGET)
+    run_cfg = {"configurable": {"thread_id": thread_id, "budget": budget, "request_id": request_id, "user_id": user_id,
+                                "fault": fault if config.POC_ENABLE_FAULTS else None,
+                                "gov_fault": gov_fault if config.POC_ENABLE_FAULTS else None},
+               "recursion_limit": config.GRAPH_RECURSION_LIMIT}
+    logger.info(f"[LangGraph] ──► turn started (thread_id='{thread_id}', role='{role}', request_id='{request_id}'): \"{text}\"")
+    chat_db.warn_if_memory()
+    vals: dict = {}
+    failure: BaseException | None = None
+    try:
+        yield "status", {"stage": "understanding"}
+        async for mode, chunk in GRAPH.astream({"user_text": text, "role": role}, run_cfg,
+                                               stream_mode=["custom", "updates"]):
+            if mode == "custom":
+                payload = dict(chunk)
+                yield payload.pop("event"), payload
+            elif mode == "updates":
+                for node, upd in chunk.items():
+                    if node in FALLBACK_NODES and upd and upd.get("reply"):
+                        yield "fallback", fallback_payload(upd["reply"])
+        snap = await GRAPH.aget_state({"configurable": {"thread_id": thread_id}})
+        vals = dict(snap.values or {})
+    except asyncio.CancelledError:
+        logger.info(f"[LangGraph] ◄── turn CANCELLED (client gone) thread_id='{thread_id}' request_id='{request_id}' "
+                    f"llm_calls={budget.used} log={budget.log}")
+        raise
+    except Exception as e:
+        failure = e
+
+    if failure is not None:
+        if _is_state_error(failure):
+            logger.error(f"[LangGraph] state store unavailable: {failure!r}")
+            code, msg = "STATE_UNAVAILABLE", "ระบบจัดเก็บบทสนทนาไม่พร้อมใช้งานชั่วคราว ลองใหม่อีกครั้งครับ"
+        else:
+            logger.exception(f"[LangGraph] turn failed: {failure!r}")
+            code, msg = "INTERNAL_ERROR", "ระบบขัดข้อง ลองใหม่อีกครั้งครับ"
+        yield "error", {"code": code, "text": msg}
+        yield "done", {"trace_id": request_id, "llm_calls": budget.used, "fail_count": None, "degraded": False}
+        return
+
+    reply = dict(vals.get("reply") or {})
+    reply["trace"] = vals.get("trace", [])
+    reply["fail_count"] = vals.get("fail_count", 0)
+    reply["llm_calls"] = budget.used
+    reply["llm_call_log"] = list(budget.log)
+    reply["trace_id"] = request_id
     fb_id = (reply.get("fallback") or {}).get("id")
-    comp_type = (reply.get("component") or {}).get("type")
-    logger.info(f"[LangGraph] ◄── Chat turn finished (status='{out.get('status')}', fail_count={reply['fail_count']}, comp='{comp_type}', fallback={fb_id})")
+    logger.info(f"[LangGraph] ◄── turn finished (status='{vals.get('status')}', fail_count={reply['fail_count']}, "
+                f"comp='{(reply.get('component') or {}).get('type')}', fallback={fb_id}, llm_calls={budget.used} {budget.log})")
+    yield "_final", reply
+    yield "done", {"trace_id": request_id, "llm_calls": budget.used, "fail_count": reply["fail_count"],
+                   "degraded": bool(reply.get("degraded"))}
+
+
+class TurnFailed(Exception):
+    def __init__(self, code: str, text: str):
+        self.code, self.text = code, text
+        super().__init__(f"{code}: {text}")
+
+
+async def chat_json(thread_id: str, text: str, role: str = "manager", user_id: str = "poc-user",
+                    request_id: str | None = None, fault: str | None = None, gov_fault: str | None = None) -> dict:
+    """One-shot reply (POST /api/chat): drains the same stream and returns the assembled reply."""
+    reply, error = None, None
+    async for name, data in turn_events(thread_id, text, role, user_id, request_id, fault, gov_fault):
+        if name == "_final":
+            reply = data
+        elif name == "error":
+            error = data
+    if reply is None:
+        raise TurnFailed((error or {}).get("code", "INTERNAL_ERROR"), (error or {}).get("text", "turn failed"))
     return reply
 
 
-def reset(thread_id: str) -> None:
+async def reset(thread_id: str) -> None:
     try:
-        chat_db.delete_thread(thread_id)
-    except Exception:
-        pass
+        await chat_db.delete_thread(thread_id)
+    except Exception as e:
+        logger.warning(f"[LangGraph] reset failed for thread '{thread_id}': {e!r}")

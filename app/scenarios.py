@@ -25,6 +25,7 @@ FALLBACKS = {
     "FB-04": dict(name="No data found", old="Case D", strategy="Actionable resource"),
     "FB-05": dict(name="Repeated failure -> Defer", old="Case F", strategy="Defer"),
     "FB-06": dict(name="No such data in this dataset", old="(new - D-15)", strategy="Say what is missing + closest answer (not counted in FB-05)"),
+    "FB-07": dict(name="System unavailable (Governed API down/timeout)", old="(new - plan Q1)", strategy="Say the system is down + retry (not counted in FB-05)"),
 }
 GUARDS = {
     "GR-01": dict(name="Input guard / validation reject", old="(new - from architecture diagram)"),

@@ -52,8 +52,24 @@ pip install -r requirements.txt
 docker compose up -d
 python scripts/generate_data.py
 python scripts/seed_mongo.py
-python -m uvicorn app.main:app --reload --port 8000
+# Governed API stand-in (simulates the Go backend) -- terminal 1
+python -m uvicorn gov_service.main:app --port 8081
+# Chatbot -- terminal 2  (run_app.py selects the asyncio loop that psycopg-async needs on Windows; no --reload)
+python run_app.py
 ```
+
+> ถ้าไม่อยากเปิด 2 service (เช่น รัน `tests/smoke_test.py`) ตั้ง `GOVERNED_MODE=inprocess` — chatbot จะเรียก `app/governed_api.py` ตรง ๆ
+> ถ้าใช้ `POC_NOW` ต้องตั้งค่าเดียวกันทั้ง 2 process · Postgres ล่ม = server ไม่ขึ้น (fail-fast) เว้นแต่ตั้ง `ALLOW_MEMORY_FALLBACK=1` (dev/test เท่านั้น)
+
+### 🔌 Governed API (HTTP) · LLM budget · SSE (G-API / G1–G4)
+
+- **Governed API เป็นคนละ process** (`gov_service/`, port 8081): `POST /internal/v1/tools/{tool}` · `role`/`user` ส่งเป็น header `X-User-Role` / `X-User-Id` (ช่อง `role` ใน `/api/chat` เป็นแค่ **dev auth simulator** — ของจริงมาจาก JWT ที่ Go ตรวจ) · contract: `python scripts/export_openapi.py` → `contracts/governed_api.openapi.json`
+- **LLM ยังเป็น MockLLM** (async + stream + fault injection). ค่า latency/TTFT ที่วัดได้ = **ค่าจำลอง** (`MOCK_CALL1_MS`, `MOCK_TOKEN_MS`) ใช้พิสูจน์ pipeline ไม่ใช่ประสิทธิภาพของ Qwen · เสียบ LLM จริงโดยเขียน `VllmLLM` ตาม `LLMClient` ใน `app/llm.py`
+- **เพดาน ≤ 2 LLM call/turn** นับที่ `app/llm_guard.py` (`TurnBudget`/`LLMGuard`) ไม่ไว้ใจโครง graph · ส่งออกใน event `done.llm_calls`
+- **SSE:** `POST /api/chat/stream` → `status → card → token… → done` (และ `fallback` / `error`) · `POST /api/chat` ยังคืน JSON ก้อนเดียว (ประกอบจาก stream เดียวกัน) · UI มี checkbox `stream (SSE)`
+- **Fault injection (dev):** `POC_ENABLE_FAULTS=1` เปิด header `X-Poc-Fault` (`call1_bad_json|call1_timeout|call2_error|call2_timeout`) และ `X-Poc-Gov-Fault` (`latency:800|error500|timeout|empty`, ส่งต่อเป็น `X-Fault` ไป gov_service ที่ต้องตั้ง `GOV_ENABLE_FAULTS=1`)
+- **Privacy:** `LANGSMITH_TRACING=false` (ดู `.env.example`) · audit log ของ gov_service เก็บ hash ของ parameter ที่ `logs/gov_audit.jsonl`
+- **Tests:** `tests/offline_test.py` (ไม่ใช้ DB) · `tests/test_budget.py` · `tests/test_gov_http.py` · `tests/test_stream.py` · `tests/run_scenarios.py --faults` (S1–S9 → `reports/scenario_results.{json,csv}`)
 
 > 🌐 เปิดเบราว์เซอร์ไปที่: **`http://localhost:8000`** เพื่อเริ่มทดลองใช้งาน Chatbot
 
@@ -96,6 +112,7 @@ python -m uvicorn app.main:app --reload --port 8000
 - **FB-04 (No Data Found)**: แจ้งชัดเจนระหว่างกรณี *"ไม่พบทะเบียนในระบบ"* กับ *"ไม่มีทริปในช่วงเวลานี้"* พร้อมแนะนำปุ่มขยายช่วงเวลา
 - **FB-05 (Repeated Failure Defer)**: เมื่อผู้ใช้พบข้อผิดพลาดติดต่อกัน 2 ครั้ง ระบบจะ Defer ส่งต่อไปยังแดชบอร์ดหรือผู้ดูแลระบบทันที
 - **FB-06 (No such data)**: ถามเรื่องที่ชุดข้อมูลไม่มี (มือถือ บุหรี่ ละสายตา เตือนชนด้านหน้า หัวใจ แซง) → บอกตรงๆ + ตอบแบบใกล้เคียงสำหรับหาว/หลับตา (ความเหนื่อยล้า ซึ่งประเมินจากเวลาขับ) ไม่นับใน FB-05
+- **FB-07 (System unavailable)**: Governed API ล่ม/timeout/5xx → แจ้งว่าระบบข้อมูลไม่พร้อม + ปุ่มลองใหม่ (ไม่เรียก call 2, ไม่นับใน FB-05)
 - **Glossary**: ถาม "risk score คืออะไร / ข้อมูลนี้คืออะไร / level หมายถึงอะไร / ตอบเรื่องอะไรได้บ้าง" → ตอบจากข้อความคงที่ (`app/knowledge.py`) ไม่เข้า Governed API
 - ทดสอบโดยไม่ต้องมีฐานข้อมูล: `python tests/offline_test.py`
 - **GR-01 (Input Guard)**: สกัดกั้น SQL/Mongo Injection หรือรูปแบบ Prompt Injection ก่อนส่งไปยัง Query

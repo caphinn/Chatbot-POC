@@ -43,3 +43,6 @@ venv.bak/
 *~
 .DS_Store
 Thumbs.db
+
+# Runtime logs (gov_service audit trail etc.)
+logs/

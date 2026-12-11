@@ -21,6 +21,36 @@ DASHBOARD_URL = os.getenv("DASHBOARD_URL", "#dashboard")
 LLM_PROVIDER = os.getenv("LLM_PROVIDER", "mock")   # only "mock" implemented in this POC
 
 
+def _flag(name: str, default: str = "0") -> bool:
+    return os.getenv(name, default).strip().lower() in ("1", "true", "yes", "on")
+
+
+# ---- Governed API access (G-API) -----------------------------------------------------------------
+GOVERNED_MODE = os.getenv("GOVERNED_MODE", "http").strip().lower()      # http | inprocess
+GOVERNED_API_URL = os.getenv("GOVERNED_API_URL", "http://localhost:8081")
+GOVERNED_TIMEOUT_S = float(os.getenv("GOVERNED_TIMEOUT_S", "5.0"))
+GOVERNED_CONNECT_TIMEOUT_S = float(os.getenv("GOVERNED_CONNECT_TIMEOUT_S", "1.0"))
+GOV_SERVICE_TOKEN = os.getenv("GOV_SERVICE_TOKEN", "dev-service-token")  # simulated service-to-service token
+
+# ---- LLM budget / timeouts (G1, G2) -------------------------------------------------------------
+LLM_CALL_BUDGET = int(os.getenv("LLM_CALL_BUDGET", "2"))                # max LLM calls per turn
+LLM_CALL1_TIMEOUT_S = float(os.getenv("LLM_CALL1_TIMEOUT_S", "10"))     # whole call 1
+LLM_CALL2_TIMEOUT_S = float(os.getenv("LLM_CALL2_TIMEOUT_S", "10"))     # per streamed chunk of call 2
+GRAPH_RECURSION_LIMIT = int(os.getenv("GRAPH_RECURSION_LIMIT", "12"))   # loop guard only, NOT the LLM counter
+
+# ---- MockLLM behaviour (simulated values: they prove the pipeline, not Qwen performance) ---------
+MOCK_CALL1_MS = int(os.getenv("MOCK_CALL1_MS", "300"))
+MOCK_TOKEN_MS = int(os.getenv("MOCK_TOKEN_MS", "30"))
+MOCK_FAULT = os.getenv("MOCK_FAULT", "").strip() or None   # call1_bad_json|call1_timeout|call2_error|call2_timeout
+POC_ENABLE_FAULTS = _flag("POC_ENABLE_FAULTS")             # allow X-Poc-Fault / X-Poc-Gov-Fault request headers
+
+# ---- State backend (G4) --------------------------------------------------------------------------
+ALLOW_MEMORY_FALLBACK = _flag("ALLOW_MEMORY_FALLBACK")     # dev/test only: explicit opt-in to MemorySaver
+PG_POOL_MIN = int(os.getenv("PG_POOL_MIN", "2"))
+PG_POOL_MAX = int(os.getenv("PG_POOL_MAX", "10"))
+PG_CONNECT_TIMEOUT_S = float(os.getenv("PG_CONNECT_TIMEOUT_S", "5"))
+
+
 def now() -> datetime:
     """'Current time' used by the bot. Override with POC_NOW=2026-10-12T21:00:00+07:00 for demos/tests."""
     fixed = os.getenv("POC_NOW")

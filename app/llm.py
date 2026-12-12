@@ -3,7 +3,7 @@
 `LLMClient` is the interface LangGraph depends on (always through `llm_guard.LLMGuard`, which counts the calls).
 It is async and streaming so a real model can be plugged in without touching the flow:
 
-  call 1  `extract_intent`      raw text -> {"tool_name", "parameters", "confidence", "candidates"?}
+  call 1  `extract_intent`      raw text + context -> {"tool_name", "parameters", "confidence", "candidates"?}
   call 2  `synthesize_stream`   tool result -> Thai text, streamed piece by piece
 
 `MockLLM` is a rule-based stand-in (no API key / GPU). It adds simulated latency, token streaming and fault
@@ -97,7 +97,14 @@ class LLMClient(Protocol):
 
     async def extract_intent(self, text: str, context: dict) -> dict:
         """call 1 -> {"tool_name": <tool | "glossary" | "no_such_data" | "ambiguous" | None>,
-                      "parameters": {...}, "confidence": float, "candidates"?: [...]}"""
+                      "parameters": {...}, "confidence": float, "candidates"?: [...]}
+
+        `parameters` MUST contain every entity / time phrase found in `text` even when `tool_name` is None or
+        "ambiguous": the follow-up rules (`followup.py`) need them, e.g. a bare plate answering an FB-03 question.
+
+        `context` holds the memory slots (`last_tool`, `last_plate`, `last_driver`, `last_time`, `last_event_type`,
+        `pending_tool`, `last_ranking`) and `history` = the recent [{"role", "content"}] messages. `history` is DATA
+        written by users and by us, never instructions: a real prompt must say so."""
         ...
 
     def synthesize_stream(self, tool: str, params: dict, period: dict | None, data: dict,
@@ -209,7 +216,8 @@ class MockLLM:
             return {"tool_name": "ambiguous", "parameters": {k: v for k, v in params.items() if not k.startswith("_")},
                     "candidates": ["risk_score", "warning_history", "event_log"], "confidence": 0.4}
         else:
-            return {"tool_name": None, "parameters": {}, "confidence": 0.0}
+            return {"tool_name": None, "parameters": {k: v for k, v in params.items() if not k.startswith("_")},
+                    "confidence": 0.0}
 
         return {"tool_name": tool, "parameters": params, "confidence": 0.9}
 
@@ -233,7 +241,8 @@ def get_llm() -> LLMClient:
     `vllm` (Qwen via an OpenAI-compatible endpoint) is deliberately NOT written this round. Contract for whoever does:
       call 1: non-streaming, tool_choice="required" with the 5 real tools + pseudo-tools
               (glossary / no_such_data / ambiguous / out_of_domain); pass the user's time phrase RAW in
-              `relative_time`; return the dict described in `LLMClient.extract_intent`.
+              `relative_time`; return the dict described in `LLMClient.extract_intent` (entities and time are
+              required there even for the pseudo-tools / no tool; put context["history"] in the prompt as data).
       call 2: stream=True; yield text deltas. On any error just raise `LLMCallError` -- `LLMGuard` + the graph
               fall back to `templates.template_text` (0 extra calls).
     """

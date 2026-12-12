@@ -30,6 +30,7 @@ RE_ROLLING = re.compile(r"(\d+)\s*(วัน|สัปดาห์|อาทิ�
 RE_CAL = re.compile(r"(สัปดาห์|อาทิตย์|เดือน)(นี้|ที่แล้ว|ที่ผ่านมา)")
 RE_DAY = re.compile(r"เมื่อวานซืน|เมื่อวาน(?:นี้)?|วันนี้")
 RE_DAYPART = re.compile(r"(?:ช่วง)?(เช้า|บ่าย|เย็น|ค่ำ|ดึก|กลางคืน)")
+RE_PLATE_TOKEN = re.compile(r"\d{0,2}[ก-ฮ]{1,2}-\d{1,4}")   # "1กค-4582" must not be read as "1 ก.ค."
 DAYPARTS = {"เช้า": (6, 12), "บ่าย": (12, 18), "เย็น": (16, 20), "ค่ำ": (18, 22), "กลางคืน": (18, 24), "ดึก": (22, 30)}
 
 
@@ -60,6 +61,7 @@ def fmt_date_th(d: datetime) -> str:
 
 
 def find_time_phrase(text: str) -> str | None:
+    text = RE_PLATE_TOKEN.sub(" ", text)
     parts = []
     dp = RE_DAYPART.search(text)
     if dp:

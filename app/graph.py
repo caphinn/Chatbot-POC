@@ -1,5 +1,7 @@
 """LangGraph conversation flow (async, streaming).
 
+  (every path below ends with `remember` -> END, which appends the turn's [user, assistant] pair to `messages`)
+
   START -> extract_intent -+-> (no tool)   -> fallback_gate
                            +-> (ambiguous) -> fallback_gate          (also: call 1 failed -> FB-02, see G2)
                            +-> resolve_context -> call_tool -+-> ok -> build_card -> synthesize -> END
@@ -16,12 +18,14 @@ async generator behind both the SSE endpoint and the JSON endpoint.
 LLM access (G2): nodes reach an LLM ONLY through `guard` (LLMGuard), which counts every call against the turn's
 `TurnBudget` (<= LLM_CALL_BUDGET). No node holds an LLM client directly.
 
-State is kept per thread by the checkpointer from `chat_db` (AsyncPostgresSaver; fail_count + last_ranking give the bot memory).
+State is kept per thread by the checkpointer from `chat_db` (AsyncPostgresSaver). Memory across turns = slots
+(`last_*`, `pending_tool`: references only, never result payloads) + a capped `messages` list; the rules that reuse the
+slots are code (`followup.py`), not the LLM.
 """
 from __future__ import annotations
 
 import asyncio
-from typing import Any, TypedDict
+from typing import Annotated, Any, TypedDict
 import logging
 import sys
 import uuid
@@ -44,7 +48,7 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import StreamWriter
 
-from . import chat_db, config, governed_client
+from . import chat_db, config, followup, governed_client, memory
 from .events import fallback_payload
 from .governed_api import FIELD_HELP, TOOLS, Forbidden, InvalidParam, MissingParams
 from .governed_client import GovernedUnavailable
@@ -75,14 +79,26 @@ class ChatState(TypedDict, total=False):
     trace: list
     unresolved_rank: int | None
     llm_calls: int
+    followup: dict         # what the follow-up rules inherited this turn (shown in the trace)
     # memory across turns
     fail_count: int
     last_ranking: list
-    last_time: str
+    slots_role: str | None          # role that produced last_ranking (D-L7-6)
+    last_tool: str | None
+    last_plate: str | None
+    last_driver: str | None
+    last_time: str | None
+    last_event_type: str | None
+    pending_tool: dict | None       # {tool, params, missing}: what FB-03 is waiting for
+    messages: Annotated[list, memory.append_capped]
 
 
 def _t(state: ChatState, node: str, detail: Any) -> list:
     return [*state.get("trace", []), {"node": node, "detail": detail}]
+
+
+def _may_rank(role: str) -> bool:
+    return role in TOOLS["driver_ranking"]["roles"]
 
 
 def _gov_mode() -> str:
@@ -96,7 +112,11 @@ def _rc(run_config: RunnableConfig, key: str, default: Any = None) -> Any:
 # ------------------------------------------------------------------------------ nodes
 async def extract_intent(state: ChatState, config: RunnableConfig, writer: StreamWriter) -> dict:  # noqa: F811 (LangGraph needs this name)
     budget = get_budget(config)
-    ctx = {"last_ranking": state.get("last_ranking"), "fault": _rc(config, "fault")}
+    role = state.get("role", "manager")
+    ctx = {"last_ranking": state.get("last_ranking") if _may_rank(role) else None, "fault": _rc(config, "fault"),
+           **{k: state.get(k) for k in ("last_tool", "last_plate", "last_driver", "last_time", "last_event_type",
+                                        "pending_tool")},
+           "history": memory.prompt_history(state.get("messages"))}
     llm_error = None
     try:
         intent = await guard.call1(budget, state["user_text"], ctx)
@@ -117,15 +137,25 @@ async def extract_intent(state: ChatState, config: RunnableConfig, writer: Strea
         # Plan §4.2 (provisional, see Open Questions): call 1 failure -> status 'ambiguous' -> FB-02 (counts toward FB-05)
         intent = {"tool_name": "ambiguous", "parameters": {}, "candidates": DEFAULT_CANDIDATES, "confidence": 0.0}
 
-    tc = {"tool_name": intent["tool_name"], "parameters": intent.get("parameters", {})}
-    status = {None: "ood", "ambiguous": "ambiguous", "glossary": "glossary", "no_such_data": "nosuch"}.get(intent["tool_name"])
-    logger.info(f"[LangGraph] extract_intent -> tool='{intent['tool_name']}', params={tc['parameters']}, confidence={intent.get('confidence')}"
+    tool, params = intent["tool_name"], intent.get("parameters", {})
+    fu: dict = {}
+    pending = state.get("pending_tool")
+    if not llm_error:                # a failed call 1 says nothing about the user's answer: keep pending_tool as is
+        fu = followup.route_followup(state["user_text"], tool, params, state)
+        tool, params, pending = fu["tool"], fu["params"], fu["pending"]
+    tc = {"tool_name": tool, "parameters": params}
+    status = {None: "ood", "ambiguous": "ambiguous", "glossary": "glossary", "no_such_data": "nosuch"}.get(tool)
+    logger.info(f"[LangGraph] extract_intent -> tool='{tool}', params={params}, confidence={intent.get('confidence')}"
+                + (f", rule={fu['rule']}" if fu.get("rule") else "")
                 + (f", llm_error={llm_error}" if llm_error else ""))
     detail = {"llm": guard.name, "tool_call": tc, "confidence": intent.get("confidence")}
+    if fu.get("rule"):
+        detail["followup"] = {"rule": fu["rule"], "call1_tool": intent["tool_name"], "inherited": fu["inherited"]}
     if llm_error:
         detail["llm_error"] = f"llm_error:{llm_error}"
     out = {"intent": intent, "tool_call": tc, "reply": None, "result": None, "detail": {}, "unresolved_rank": None,
-           "llm_calls": budget.used,
+           "llm_calls": budget.used, "pending_tool": pending,
+           "followup": {k: fu[k] for k in ("rule", "inherited", "conflicts")} if fu.get("rule") else {},
            "trace": [{"node": "LangGraph · extract_intent", "detail": detail}]}
     out["status"] = status or "pending"
     return out
@@ -139,29 +169,50 @@ def route_after_intent(state: ChatState) -> str:
 
 
 def resolve_context(state: ChatState) -> dict:
+    """R4 (rank reference, role-guarded) and R1 ("คันเดิม"). Records what was inherited from which slot."""
     tc = state["tool_call"]
+    tool, text = tc["tool_name"], state["user_text"]
     params = dict(tc["parameters"])
     rank_ref = params.pop("_rank_ref", None)
     unresolved = None
     note = None
+    fu = state.get("followup") or {}
+    inherited = dict(fu.get("inherited") or {})
+    conflicts = list(fu.get("conflicts") or [])
     if rank_ref is not None:
-        ranking = state.get("last_ranking") or []
+        allowed = _may_rank(state.get("role", "manager"))       # D-L7-6: a viewer must not resolve a manager's ranking
+        ranking = (state.get("last_ranking") or []) if allowed else []
         hit = next((r for r in ranking if r["rank"] == rank_ref), None)
         if hit:
             params["driver_name"] = hit["driver_name"]
             params.pop("license_plate", None)
+            inherited["driver_name"] = "last_ranking"
             if not params.get("relative_time") and state.get("last_time"):
                 params["relative_time"] = state["last_time"]
+                inherited["relative_time"] = "last_time"
             note = f"'อันดับ {rank_ref}' → {hit['driver_name']} (จาก leaderboard ก่อนหน้า) · เวลา '{params.get('relative_time')}'"
             logger.info(f"[LangGraph] resolve_context -> resolved rank {rank_ref} to driver='{hit['driver_name']}'")
         else:
             unresolved = rank_ref
-            note = f"'อันดับ {rank_ref}' แต่ไม่มี leaderboard ก่อนหน้าใน session"
-            logger.warning(f"[LangGraph] resolve_context -> cannot resolve rank {rank_ref} (no previous leaderboard in session)")
+            note = (f"'อันดับ {rank_ref}' แต่ไม่มี leaderboard ก่อนหน้าใน session" if allowed else
+                    f"'อันดับ {rank_ref}' ไม่ใช้ leaderboard: role นี้ไม่มีสิทธิ์จัดอันดับ")
+            logger.warning(f"[LangGraph] resolve_context -> cannot resolve rank {rank_ref} ({note})")
+    elif not fu.get("rule") and followup.detect(text)["entity_ref"] and "identity" in TOOLS[tool]["required"]:
+        params, entity_from, conflicts = followup.inherit_entity(params, state, text)
+        params, time_from = followup.inherit_time(params, state, text)
+        inherited.update(entity_from)
+        inherited.update(time_from)
+        note = "อ้างถึงคันเดิม/คนเดิม" + ("" if entity_from else " แต่ไม่มี entity ใน slot")
+        logger.info(f"[LangGraph] resolve_context -> entity reference, inherited={inherited}")
     else:
         logger.info("[LangGraph] resolve_context -> no context needed")
-    return {"tool_call": {"tool_name": tc["tool_name"], "parameters": params}, "unresolved_rank": unresolved,
-            "trace": _t(state, "LangGraph · resolve_context", note or "no context needed")}
+    detail: Any = note or "no context needed"
+    if inherited or conflicts:
+        detail = {"note": note or "inherited from memory slots", "inherited": inherited}
+        if conflicts:
+            detail["llm_vs_slot"] = conflicts
+    return {"tool_call": {"tool_name": tool, "parameters": params}, "unresolved_rank": unresolved,
+            "trace": _t(state, "LangGraph · resolve_context", detail)}
 
 
 async def call_tool(state: ChatState, config: RunnableConfig, writer: StreamWriter) -> dict:  # noqa: F811
@@ -210,6 +261,27 @@ def route_after_tool(state: ChatState) -> str:
     return dest
 
 
+def _slots_after(state: ChatState, result: dict) -> dict:
+    """Memory written by a successful tool call: references taken from the RESOLVED parameters, never result payloads
+    (except the leaderboard names needed for "อันดับ N")."""
+    tool, params = result["tool"], state["tool_call"]["parameters"]
+    slots: dict = {"fail_count": 0, "last_tool": tool, "pending_tool": None,
+                   "last_event_type": params.get("event_type") if tool == "event_log" else None}
+    if tool == "driver_ranking":
+        slots["last_ranking"] = [{"rank": x["rank"], "driver_name": x["driver_name"],
+                                  "license_plate": x["license_plate"]} for x in result["data"]["ranking"]]
+        slots["slots_role"] = state.get("role", "manager")
+        slots["last_time"] = params.get("relative_time")
+        slots["last_plate"] = slots["last_driver"] = None            # DEC-04: never carry one vehicle past a ranking
+        return slots
+    if params.get("license_plate") or params.get("driver_name"):     # a new entity replaces the old one entirely
+        slots["last_plate"] = params.get("license_plate")
+        slots["last_driver"] = params.get("driver_name")
+    if params.get("relative_time"):
+        slots["last_time"] = params["relative_time"]
+    return slots
+
+
 def build_card(state: ChatState, writer: StreamWriter) -> dict:
     """Code, not LLM: result -> UI component + chips + memory. Emits `card` BEFORE call 2, and updates memory here so
     the card / memory stay correct even if call 2 fails."""
@@ -219,18 +291,14 @@ def build_card(state: ChatState, writer: StreamWriter) -> dict:
                      "driver_ranking": "ranking", "trip_timeline": "timeline"}[r["tool"]],
             "params": r["params"], "period": r["period"], **r["data"]}
     logger.info(f"[LangGraph] build_card -> component='{comp['type']}', use_case='{uc}'")
-    memory: dict = {"fail_count": 0}
-    if r["tool"] == "driver_ranking":
-        memory["last_ranking"] = [{"rank": x["rank"], "driver_name": x["driver_name"],
-                                   "license_plate": x["license_plate"]} for x in r["data"]["ranking"]]
-        memory["last_time"] = state["tool_call"]["parameters"].get("relative_time")
+    slots = _slots_after(state, r)
     follow = []
     if r["tool"] == "driver_ranking":
         follow = [{"label": "อันดับ 1 มีปัญหาอะไรบ้าง", "text": "อันดับ 1 มีปัญหาอะไรบ้าง"}]
     use_case = {"id": uc, **USE_CASES[uc]} if uc else None
     reply = {"text": "", "component": comp, "chips": follow, "fallback": None, "use_case": use_case, "degraded": False}
     writer({"event": "card", "component": comp, "chips": follow, "use_case": use_case})
-    return {"reply": reply, **memory, "trace": _t(state, "LangGraph · build_card", f"UI component '{comp['type']}' (code, 0 LLM call)")}
+    return {"reply": reply, **slots, "trace": _t(state, "LangGraph · build_card", f"UI component '{comp['type']}' (code, 0 LLM call)")}
 
 
 async def synthesize(state: ChatState, config: RunnableConfig, writer: StreamWriter) -> dict:  # noqa: F811
@@ -326,7 +394,9 @@ def fb_missing(state: ChatState) -> dict:
     text = (f"{lead}อยากดู {TOOLS[tool]['label']} แต่ยังขาดข้อมูล {len(fields)} อย่างครับ: " + " ".join(items) +
             " — บอกเพิ่มได้เลยครับ (ถามรวมครั้งเดียว ไม่ต้องตอบทีละข้อ)")
     chips = [_chip("ลองตัวอย่าง", examples()[tool])]
-    return {"reply": {"text": text, "component": None, "chips": chips, "fallback": _fb("FB-03"),
+    known = {k: v for k, v in state["tool_call"]["parameters"].items() if v is not None and not k.startswith("_")}
+    return {"pending_tool": {"tool": tool, "params": known, "missing": fields},
+            "reply": {"text": text, "component": None, "chips": chips, "fallback": _fb("FB-03"),
                       "missing": fields},
             "trace": _t(state, "fb_missing", "Governed API schema error → specific, human-readable message (no raw error)")}
 
@@ -420,13 +490,19 @@ def fb_defer(state: ChatState) -> dict:
 
 
 
+# ---- memory ------------------------------------------------------------------------------
+def remember(state: ChatState) -> dict:
+    """Last node of every path: one [user, assistant] pair per finished turn (a turn that dies midway leaves none)."""
+    return {"messages": memory.turn_messages(state["user_text"], state.get("reply"), state.get("status"))}
+
+
 # ------------------------------------------------------------------------------ build
 FALLBACK_NODES = frozenset({"fb_out_of_domain", "fb_ambiguous", "fb_missing", "fb_no_data", "fb_rejected", "fb_defer",
                             "fb_no_such_data", "fb_unavailable", "glossary"})
 
 
 def build_graph(checkpointer):
-    """15 nodes, 3 routers (build_card and fb_unavailable are the 14th/15th)."""
+    """16 nodes, 3 routers (build_card, fb_unavailable and remember are the 14th/15th/16th)."""
     g = StateGraph(ChatState)
     for name, fn in [("extract_intent", extract_intent), ("resolve_context", resolve_context),
                      ("call_tool", call_tool), ("build_card", build_card), ("synthesize", synthesize),
@@ -434,7 +510,7 @@ def build_graph(checkpointer):
                      ("fb_out_of_domain", fb_out_of_domain), ("fb_ambiguous", fb_ambiguous),
                      ("fb_missing", fb_missing), ("fb_no_data", fb_no_data), ("fb_rejected", fb_rejected),
                      ("fb_defer", fb_defer), ("fb_no_such_data", fb_no_such_data), ("fb_unavailable", fb_unavailable),
-                     ("glossary", glossary)]:
+                     ("glossary", glossary), ("remember", remember)]:
         g.add_node(name, fn)
     g.add_edge(START, "extract_intent")
     g.add_conditional_edges("extract_intent", route_after_intent,
@@ -446,7 +522,8 @@ def build_graph(checkpointer):
                             ["fb_defer", "fb_out_of_domain", "fb_ambiguous", "fb_missing", "fb_no_data", "fb_rejected"])
     for n in ("synthesize", "fb_out_of_domain", "fb_ambiguous", "fb_missing", "fb_no_data", "fb_rejected", "fb_defer",
               "fb_no_such_data", "fb_unavailable", "glossary"):
-        g.add_edge(n, END)
+        g.add_edge(n, "remember")
+    g.add_edge("remember", END)
     return g.compile(checkpointer=checkpointer)
 
 
@@ -457,6 +534,9 @@ async def startup() -> None:
     await governed_client.open_client()
     GRAPH = build_graph(saver)
     logger.info(f"[LangGraph] graph ready (state_backend={chat_db.backend()}, governed_mode={config.GOVERNED_MODE})")
+    if config.RETENTION_DAYS is None:
+        logger.warning("[LangGraph] RETENTION_DAYS is not set: checkpoints (which hold plates, driver names and user "
+                       "messages) are kept forever")
 
 
 async def shutdown() -> None:
@@ -557,7 +637,5 @@ async def chat_json(thread_id: str, text: str, role: str = "manager", user_id: s
 
 
 async def reset(thread_id: str) -> None:
-    try:
-        await chat_db.delete_thread(thread_id)
-    except Exception as e:
-        logger.warning(f"[LangGraph] reset failed for thread '{thread_id}': {e!r}")
+    """Delete the thread's state. Failures propagate: the caller must know the data is still there (PDPA)."""
+    await chat_db.delete_thread(thread_id)

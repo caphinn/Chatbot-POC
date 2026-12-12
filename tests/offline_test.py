@@ -80,5 +80,81 @@ check("fatigue answer discloses driving-time basis", "ระยะเวลา�
 data2 = {"total": 3, "event_type": "SPEEDING", "breakdown": [{"alert_code": "SPEEDING_L2", "name_th": "ขับเร็วเกินกำหนด (อันตราย)"}]}
 check("non-fatigue answer has no fatigue note", "ระยะเวลาขับ" not in template_text("event_log", {"license_plate": PL}, {"label": "x"}, data2))
 
+# ---- memory across turns: detector, rules (R2/R3/R5), reducer (no database) ----------------------------------
+from app import config, followup, memory  # noqa: E402
+
+for text, flag, expected in [
+        ("ประวัติเตือนของคันเดิม", "entity_ref", True), ("คนนั้นมีปัญหาอะไร", "entity_ref", True),
+        ("รายงาน risk score ของทะเบียน 1กก-9999", "entity_ref", False),
+        ("แล้วเมื่อวานล่ะ", "topic_omitted", True), ("แล้ว 30 วันล่ะ", "topic_omitted", True),
+        ("ขอย้อนหลัง 30 วันครับ", "topic_omitted", True), ("แล้วคันเดิมล่ะ", "topic_omitted", True),
+        ("แล้ว 2กข-5678 ล่ะ", "topic_omitted", True), ("แล้วอากาศล่ะ", "topic_omitted", False),
+        ("เมื่อวาน", "topic_omitted", False), ("ไม่ใช่ ทะเบียน 2กข-5678", "correction", True),
+        ("หมายถึง 2กข-5678", "correction", True), ("ประวัติเตือนของคันเดิม", "correction", False)]:
+    check(f"detect('{text}').{flag} == {expected}", followup.detect(text)[flag] is expected)
+check("bare duration becomes a rolling phrase", followup.find_time("แล้ว 30 วันล่ะ") == "30 วันล่าสุด")
+check("full time phrases are unchanged", followup.find_time("ใน 7 วันที่ผ่านมา") == "7 วันที่ผ่านมา"
+      and followup.find_time("ทริปวันที่ 12 ต.ค.") == "วันที่ 12 ต.ค.")
+
+check("a plate that looks like a date is not a time (1กค = 1 ก.ค.)", followup.find_time("1กค-4582") is None
+      and m.classify("ประวัติเตือนของทะเบียน 1กค-4582", {})["parameters"] == {"license_plate": "1กค-4582"})
+check("...while a real date next to a plate is still found",
+      followup.find_time("ทะเบียน 1กค-4582 วันที่ 1 ก.ค.") == "วันที่ 1 ก.ค.")
+r = m.classify("1กข-1234", {})
+check("call 1 returns entities even with no tool", r["tool_name"] is None and r["parameters"] == {"license_plate": "1กข-1234"})
+check("...and validate_call1 accepts it", validate_call1(r)["parameters"] == {"license_plate": "1กข-1234"})
+
+SLOTS = {"last_tool": "event_log", "last_plate": PL, "last_time": "7 วันที่ผ่านมา", "last_event_type": "SPEEDING"}
+
+
+def route(text, state):
+    c = m.classify(text, {})
+    return followup.route_followup(text, c["tool_name"], c["parameters"], state)
+
+
+r = route("แล้ว 30 วันล่ะ", SLOTS)
+check("R2: same tool/plate/event_type, new time", r["rule"] == "R2" and r["tool"] == "event_log" and r["params"] == {
+    "license_plate": PL, "relative_time": "30 วันล่าสุด", "event_type": "SPEEDING"})
+r = route("ไม่ใช่ ทะเบียน 2กข-5678", SLOTS)
+check("R3: entity replaced, tool and time kept", r["rule"] == "R3" and r["tool"] == "event_log"
+      and r["params"]["license_plate"] == "2กข-5678" and r["params"]["relative_time"] == "7 วันที่ผ่านมา")
+check("R3: two plates in one correction -> no guessing", route("ไม่ใช่ 1กก-1111 หมายถึง 2กข-2222", SLOTS)["rule"] is None)
+check("no marker -> nothing inherited", route("1กข-1234", SLOTS)["rule"] is None)
+check("'แล้วอากาศล่ะ' is not a follow-up", route("แล้วอากาศล่ะ", SLOTS)["rule"] is None)
+check("no last_tool -> nothing inherited", route("แล้วเมื่อวานล่ะ", {})["rule"] is None)
+
+PENDING = {"pending_tool": {"tool": "risk_score", "params": {"relative_time": "7 วันล่าสุด"}, "missing": ["identity"]}}
+r = route("1กข-1234", PENDING)
+check("R5: a bare plate completes the pending tool", r["rule"] == "R5" and r["tool"] == "risk_score"
+      and r["params"] == {"relative_time": "7 วันล่าสุด", "license_plate": "1กข-1234"})
+r = route("ทะเบียน 1กข-1234 ครับ", PENDING)
+check("R5: ...also inside a short answer", r["rule"] == "R5" and r["params"]["license_plate"] == "1กข-1234")
+r = route("วันนี้อากาศเป็นไงบ้าง", PENDING)
+check("R5: unrelated message drops pending_tool", r["rule"] is None and r["pending"] is None and r["tool"] is None)
+T_PENDING = {"pending_tool": {"tool": "risk_score", "params": {"license_plate": PL}, "missing": ["relative_time"]}}
+check("R5: bare duration answers a missing time", route("30 วัน", T_PENDING)["params"].get("relative_time") == "30 วันล่าสุด")
+check("R5: OOD text that contains a time does not fill it", route("วันนี้อากาศเป็นไงบ้าง", T_PENDING)["rule"] is None)
+check("R5: another tool wins over pending", route("หาประวัติการเตือนของทะเบียน 1กข-1234", PENDING)["rule"] is None)
+
+p, inh, conf = followup.inherit_entity({"license_plate": "9ฮฮ-1"}, SLOTS, "ประวัติเตือนของคันเดิม")
+check("slot beats an entity the user did not type (DEC-20)", p["license_plate"] == PL and conf == [
+    {"param": "license_plate", "llm": "9ฮฮ-1", "used": PL}])
+p, inh, conf = followup.inherit_entity({"license_plate": "9ฮฮ-1"}, {}, "ประวัติเตือนของคันเดิม")
+check("...and with an empty slot the guess is dropped", "license_plate" not in p and bool(conf))
+
+pair = lambda i: [{"role": "user", "content": f"u{i}"}, {"role": "assistant", "content": f"a{i}"}]  # noqa: E731
+msgs = []
+for i in range(5):
+    msgs = memory.append_capped(msgs, pair(i))
+cap = 2 * config.MEMORY_MAX_TURNS
+check("append_capped keeps at most 2 x MEMORY_MAX_TURNS, whole pairs", len(msgs) == cap and msgs[0]["role"] == "user"
+      and msgs[-1]["content"] == "a4")
+odd = memory.append_capped([{"role": "assistant", "content": "lonely"}], pair(9))
+check("append_capped never starts with an assistant message", odd[0]["role"] == "user")
+check("clip_text cuts and marks", memory.clip_text("ก" * 20, 10) == "ก" * 9 + "…" and memory.clip_text("สั้น", 10) == "สั้น")
+pair_ = memory.turn_messages("'; DROP TABLE x; --", {"text": "ok", "fallback": {"id": "FB-01"}}, "ood")
+check("injection text is stored as a placeholder", pair_[0]["content"] == memory.REJECTED_PLACEHOLDER
+      and pair_[1]["kind"] == "FB-01")
+
 print("\nFAILED:", fails)
 sys.exit(1 if fails else 0)

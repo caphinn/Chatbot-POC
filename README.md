@@ -71,6 +71,20 @@ python run_app.py
 - **Privacy:** `LANGSMITH_TRACING=false` (ดู `.env.example`) · audit log ของ gov_service เก็บ hash ของ parameter ที่ `logs/gov_audit.jsonl`
 - **Tests:** `tests/offline_test.py` (ไม่ใช้ DB) · `tests/test_budget.py` · `tests/test_gov_http.py` · `tests/test_stream.py` · `tests/run_scenarios.py --faults` (S1–S9 → `reports/scenario_results.{json,csv}`)
 
+### 🧠 Memory across turns · เจ้าของ thread · prune (ตาม `docs/POC_CONTEXT_MEMORY.md`)
+
+- **Graph มี 16 nodes:** เพิ่ม `remember` เป็น node สุดท้ายของทุกเส้นทาง เขียน `messages` 1 คู่ (user + `reply.text`) ต่อ turn
+- **State ข้าม turn:** `fail_count`, `last_ranking` + `slots_role`, `last_tool`, `last_plate`, `last_driver`, `last_time`, `last_event_type`, `pending_tool`, `messages` (เก็บเฉพาะตัวอ้างอิง ไม่เก็บ `result`)
+- **กฎสืบทอด slot เป็นโค้ด** (`app/followup.py`, ไม่เพิ่ม LLM call): "คันเดิม/คนนั้น" · "แล้ว…ล่ะ" · "ไม่ใช่ …" · ตอบคำถาม FB-03 สั้น ๆ · สิ่งที่พิมพ์ชัดชนะเสมอ ไม่มี marker ไม่สืบทอด · ดูว่าสืบทอดอะไรได้ใน trace · ชุดคำ marker เป็น placeholder ยังไม่ครบ
+- **สัญญา call 1 ใหม่:** ต้องคืน entity/เวลาที่เจอใน `parameters` แม้ไม่เลือก tool และรับ slots + `history` ใน `context` (`history` เป็นข้อมูล ไม่ใช่คำสั่ง) ดู `LLMClient` ใน `app/llm.py`
+- **Config (placeholder ยังไม่ได้วัด):** `MEMORY_MAX_TURNS=3`, `MEMORY_PROMPT_TURNS=3`, `MEMORY_MAX_CHARS=500`
+- **เจ้าของ thread** (ตาราง `thread_owner`): `thread_id` ต้องเป็น UUID (422) · ของคนอื่น = 403 `THREAD_FORBIDDEN` · `user_id` ใน body ยังเป็น **dev auth simulator** (ของจริงมาจาก JWT ที่ Go ตรวจ; ยังไม่ได้ตัดสินว่าใครออก `thread_id`) · thread ที่มีอยู่ก่อนตารางนี้ ผู้เรียกคนแรกได้เป็นเจ้าของ
+- **หนึ่ง turn ต่อ thread:** ซ้อนกัน = 409 `THREAD_BUSY` (lock อยู่ในโปรเซสเดียว ถ้ารันหลาย worker ต้องเปลี่ยนวิธี)
+- **Reset** ลบผ่าน `adelete_thread` ของ saver · ลบไม่สำเร็จ = 500 `{"ok": false}`
+- **Prune:** `python scripts/prune_checkpoints.py [--apply]` (ค่าเริ่มต้นเป็น dry-run) · `PRUNE_COMPACT_AFTER_H` / `RETENTION_DAYS` **ปิดไว้** จนกว่า SCGJWD/DPO จะกำหนด · **ต้องตั้ง cron/Task Scheduler เรียกเอง** · `keep_latest` ทำให้ย้อนดู snapshot เก่าไม่ได้
+- **ยังไม่ได้พิสูจน์:** `MockLLM` ไม่อ่าน `history` จึงยืนยันได้แค่ flow ไม่ใช่ผลของ `messages` ต่อความแม่น follow-up
+- **Tests (ต้องมี Postgres + Mongo):** `tests/test_memory.py` · `tests/test_prune.py` · `tests/test_thread_owner.py`
+
 > 🌐 เปิดเบราว์เซอร์ไปที่: **`http://localhost:8000`** เพื่อเริ่มทดลองใช้งาน Chatbot
 
 ---

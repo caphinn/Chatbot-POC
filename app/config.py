@@ -51,6 +51,27 @@ PG_POOL_MAX = int(os.getenv("PG_POOL_MAX", "10"))
 PG_CONNECT_TIMEOUT_S = float(os.getenv("PG_CONNECT_TIMEOUT_S", "5"))
 
 
+# ---- Memory across turns (DEC-01 / DEC-02: placeholders, not measured) ---------------------------
+MEMORY_MAX_TURNS = int(os.getenv("MEMORY_MAX_TURNS", "3"))          # user+assistant pairs kept in the state
+MEMORY_PROMPT_TURNS = int(os.getenv("MEMORY_PROMPT_TURNS", "3"))    # pairs sent to call 1 as `history`
+MEMORY_MAX_CHARS = int(os.getenv("MEMORY_MAX_CHARS", "500"))        # per message
+
+
+# ---- Checkpoint retention (DEC-13: OFF until SCGJWD / DPO set the numbers) -----------------------
+def _positive_or_none(name: str) -> float | None:
+    raw = os.getenv(name, "").strip()
+    if not raw:
+        return None
+    value = float(raw)
+    if not value > 0:
+        raise ValueError(f"{name} must be a positive number (or unset to disable), got {raw!r}")
+    return value
+
+
+PRUNE_COMPACT_AFTER_H = _positive_or_none("PRUNE_COMPACT_AFTER_H")  # idle longer -> keep only the latest checkpoint
+RETENTION_DAYS = _positive_or_none("RETENTION_DAYS")                # idle longer -> delete the thread
+
+
 def now() -> datetime:
     """'Current time' used by the bot. Override with POC_NOW=2026-10-12T21:00:00+07:00 for demos/tests."""
     fixed = os.getenv("POC_NOW")
